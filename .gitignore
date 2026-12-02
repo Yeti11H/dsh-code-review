@@ -8,3 +8,11 @@ work/
 .env.*
 *.pem
 *.key
+
+# Evaluation run artifacts: downloaded datasets, repository snapshots, and
+# per-PR review output. All are reproducible from eval/dataset/fetch-aacr.mjs.
+eval/dataset/raw/
+eval/dataset/aacr_src/
+eval/out/
+eval/repos/
+eval/scratch/

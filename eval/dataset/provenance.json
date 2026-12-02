@@ -1,0 +1,96 @@
+{
+  "fetchedAt": "2026-12-01T08:36:24.671Z",
+  "license": "Apache-2.0",
+  "sources": [
+    {
+      "key": "hf_v1_flat",
+      "url": "https://huggingface.co/datasets/Alibaba-Aone/aacr-bench/resolve/main/data/v1/dataset.json",
+      "file": "hf_v1_dataset.json",
+      "bytes": 2101497,
+      "sha256": "0804505f0a474765ce2840c832cfeaa6c4f0250dd6ccb169fe73c6758b245a86"
+    },
+    {
+      "key": "hf_v2_flat",
+      "url": "https://huggingface.co/datasets/Alibaba-Aone/aacr-bench/resolve/main/data/v2/dataset.json",
+      "file": "hf_v2_dataset.json",
+      "bytes": 952505,
+      "sha256": "98ef74e4d4d9adb08b6b6feab41294df785ebc9312570e1a77bbff48638c4129"
+    },
+    {
+      "key": "gh_v1_positive",
+      "url": "https://raw.githubusercontent.com/alibaba/aacr-bench/main/dataset/v1/positive_samples.json",
+      "file": "gh_v1_positive_samples.json",
+      "bytes": 1117816,
+      "sha256": "02c8561f1c3994a26f427d479b2a3f6e6c8e6858161fbc903b45248fa2cb2097"
+    },
+    {
+      "key": "gh_v1_negative",
+      "url": "https://raw.githubusercontent.com/alibaba/aacr-bench/main/dataset/v1/negative_samples.json",
+      "file": "gh_v1_negative_samples.json",
+      "bytes": 508475,
+      "sha256": "d4e9f5b610033914e5e36b066ee4c6177f037642a011949f68dd4e20bfa77e2b"
+    },
+    {
+      "key": "gh_v2_positive",
+      "url": "https://raw.githubusercontent.com/alibaba/aacr-bench/main/dataset/v2/positive_samples.json",
+      "file": "gh_v2_positive_samples.json",
+      "bytes": 742133,
+      "sha256": "2e83975aba1ca06544ccecdee8d99ab7152bc1d02a3d86bce3022d8d4e3010ba"
+    },
+    {
+      "key": "gh_v1_meta",
+      "url": "https://raw.githubusercontent.com/alibaba/aacr-bench/main/evaluation/benchmark/AACR-Bench/v1/positive_samples.meta.json",
+      "file": "gh_v1_positive_samples.meta.json",
+      "bytes": 325,
+      "sha256": "763b50169f6cefd671732b388e98a0fa853e1856e9a3e662a8e9226a0a9c2cf4"
+    },
+    {
+      "key": "gh_v2_meta",
+      "url": "https://raw.githubusercontent.com/alibaba/aacr-bench/main/evaluation/benchmark/AACR-Bench/v2/positive_samples.meta.json",
+      "file": "gh_v2_positive_samples.meta.json",
+      "bytes": 376,
+      "sha256": "373e3f7169af4821289e6a2b070cab2ae1d7445525030475d053021c103d4865"
+    },
+    {
+      "key": "repos_sha256sums",
+      "url": "https://huggingface.co/datasets/Alibaba-Aone/aacr-bench-repos/resolve/main/repos/SHA256SUMS",
+      "file": "repos_SHA256SUMS",
+      "bytes": 4233,
+      "sha256": "0c569f8971e3f9937b8b452f0e20d6266dae669c5e1865b0aeb6f393bb07ae16"
+    }
+  ],
+  "officialSha256Verified": {
+    "v1/positive_samples.json": "02c8561f1c3994a26f427d479b2a3f6e6c8e6858161fbc903b45248fa2cb2097",
+    "v2/positive_samples.json": "2e83975aba1ca06544ccecdee8d99ab7152bc1d02a3d86bce3022d8d4e3010ba"
+  },
+  "counts": {
+    "flatV1Rows": 2145,
+    "flatV2Rows": 944,
+    "ghV1PositivePRs": 196,
+    "ghV1NegativePRs": 155,
+    "ghV2PositivePRs": 151,
+    "corpusPRs": 200,
+    "corpusPositives": 1506,
+    "corpusNegatives": 639,
+    "flatRowsCrossChecked": 2145,
+    "flatRowsMatched": 2144,
+    "flatRowsUnmatched": [
+      {
+        "prId": "dbeaver/dbeaver#37564",
+        "path": "plugins/org.jkiss.dbeaver.model.rcp/src/org/jkiss/dbeaver/model/navigator/DBNResource.java",
+        "fromLine": 428,
+        "toLine": 428,
+        "hfLabel": 0,
+        "category": "Code Defect",
+        "note": "Throwing `RuntimeException` on `CoreException` in the `InputStream` adapter handling violates `IAdaptable`'s contract. Replace with logging and returning `null` or delegating to the super implementation."
+      }
+    ]
+  },
+  "repoSnapshots": {
+    "dataset": "Alibaba-Aone/aacr-bench-repos",
+    "base": "https://huggingface.co/datasets/Alibaba-Aone/aacr-bench-repos/resolve/main",
+    "layout": "repos/<owner>__<name>.tar.gz, each a git worktree containing .git",
+    "checksums": "repos/SHA256SUMS",
+    "note": "Not downloaded by this script; eval/lib/fixture.mjs consumes the archives."
+  }
+}
