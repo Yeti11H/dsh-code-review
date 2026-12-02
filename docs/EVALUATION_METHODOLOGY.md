@@ -18,7 +18,7 @@
 | 指标 | 值 | 分母 |
 |---|---|---|
 | Precision | 71.4% | TP / (TP + Known_FP + Conflict) = 5 / 7 |
-| Recall | 3.9% | 覆盖正样本 / 正样本总数 = 6 / 154 |
+| Recall | 3.9% | 覆盖正样本 / (正样本总数 − 不可达区间的正样本) = 6 / 153 |
 | F1 | 7.4% | Precision 与 Recall 的调和平均 |
 | Recall（仅跑完的 14 个 PR） | 6.2% | 幸存者偏差口径，不作为主指标 |
 | 降级率 | 86.9% | (needs_check + false_positive) / 原始发现总数 = 73 / 84 |
@@ -1087,6 +1087,7 @@ return lines.slice(e.lineRange[0] - 1, e.lineRange[1]).join('\n').replace(/\r\n/
 | `eval/checks/rematch.mjs` | 用新匹配规则重算已有产物，无需重跑模型 |
 | `eval/checks/audit-invariants.mjs` | 在**真实产物**上校验 12 条分桶不变量（每条发现只进一个桶、正负例各自只被认领一次、负例全量普查、分母守恒） |
 | `eval/checks/verdict-sensitivity.mjs` | 用不同判定口径重算指标，量化 `needs_check` 降级对数字的影响 |
+| `eval/checks/project-full-run.mjs` | 从实测的 dev 跑批外推 test 切分的 token 成本与墙钟时间 |
 | `eval/checks/prompt-budget.mjs` | 用插件自己的规则重算每个 PR 的扫描 prompt 体积，定位「Prompt budget exceeded」 |
 | `eval/checks/recall-ceiling.mjs` | 统计正样本按上下文层级的分布，判断合并 Recall 为何是下界 |
 | `eval/checks/downgrade-attribution.mjs` | 把每一次降级归因到具体原因（模型自己保守 / 证据门否决 / 基准没有业务规则） |

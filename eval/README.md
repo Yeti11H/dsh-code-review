@@ -127,7 +127,7 @@ eval/
     harness.mjs         挂载插件并驱动一次审查
     oracle.mjs          已知答案后端
     adjudicate.mjs      裁定队列 + 区间估计
-  checks/               15 个检查脚本（数据源核对 / 不变量审计 / 缺陷量化）
+  checks/               16 个检查脚本（数据源核对 / 不变量审计 / 缺陷量化 / 成本外推）
   tests/
     pipeline.test.mjs       60 项单元测试
     crlf-evidence.test.mjs  6 项（CRLF 证据门缺陷的行为固定）

@@ -113,7 +113,7 @@ export function buildReport({ results, split, tolerance, runSummary, adjudicatio
   lines.push('');
   lines.push(table(['指标', '值', '分母口径'], [
     ['Precision（全量普查）', fmt(stats.metrics.precision), `TP / (TP + Known_FP + Conflict) = ${stats.counts.tp} / ${stats.counts.tp + stats.counts.knownFp + stats.counts.conflict}`],
-    ['Recall', fmt(stats.metrics.recall), `覆盖正样本 / (正样本总数 − 未覆盖文件中的正样本) = ${stats.counts.positivesCovered} / ${stats.counts.positivesTotal - stats.counts.positivesInUncoveredFiles}`],
+    ['Recall', fmt(stats.metrics.recall), `覆盖正样本 / (正样本总数 − 未覆盖文件中的正样本 − 不可达行区间中的正样本) = ${stats.counts.positivesCovered} / ${stats.counts.positivesTotal - stats.counts.positivesInUncoveredFiles - stats.counts.positivesInUnreachableRanges}`],
     ['F1', fmt(stats.metrics.f1), 'Precision 与 Recall 的调和平均'],
     ['Recall（仅审查完成的 PR）', fmt(stats.metrics.recallCompletedOnly),
       `只把中止的 PR 从分母剔除 = ${stats.scope.prsCompleted} 个 PR。**这是幸存者偏差口径**，不作为主指标`],
@@ -153,7 +153,7 @@ export function buildReport({ results, split, tolerance, runSummary, adjudicatio
     lines.push('这是刻意的：中止的审查确实什么也没查出来，把它排除在外等于给插件免掉它没做完的活。');
     lines.push('');
     lines.push(table(['口径', '正样本数', '含义'], [
-      [`全部 ${stats.scope.prs} 个 PR`, String(stats.counts.positivesTotal), '**本报告采用的 Recall 分母**'],
+      [`全部 ${stats.scope.prs} 个 PR`, String(stats.counts.positivesTotal), `标注总数。其中 ${stats.counts.positivesInUnreachableRanges} 条落在插件读不到的行区间里，不进分母`],
       ['其中审查完成的 PR', String(completedPositives), '只看跑完的 PR 时 Recall 会更高，但那是幸存者偏差'],
       ['其中中止的 PR', String(failedPositives), '全部算作漏报'],
     ]));
@@ -195,6 +195,8 @@ export function buildReport({ results, split, tolerance, runSummary, adjudicatio
     ['其中被命中', String(stats.counts.positivesCovered)],
     ['其中未被命中', String(stats.counts.positivesUncovered)],
     ['落在插件读不到的文件里（不计漏报）', String(stats.counts.positivesInUncoveredFiles)],
+    ['落在插件读不到的行区间里（不计漏报）', String(stats.counts.positivesInUnreachableRanges)],
+    ['**实际 Recall 分母**', String(stats.counts.positivesTotal - stats.counts.positivesInUncoveredFiles - stats.counts.positivesInUnreachableRanges)],
   ]));
   lines.push('');
 

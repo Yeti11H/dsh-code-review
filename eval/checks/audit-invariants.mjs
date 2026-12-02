@@ -121,7 +121,10 @@ for (const dir of readdirSync(OUT)) {
     `${prId}: recall denominator mismatch`);
 }
 
-console.log(`== matcher invariant audit over ${readdirSync(OUT).length} PRs ==`);
+// Only directories are PRs; the output folder also holds report.md,
+// stats.json and run-summary.json.
+const prDirCount = readdirSync(OUT).filter(d => existsSync(path.join(OUT, d, 'match.json'))).length;
+console.log(`== matcher invariant audit over ${prDirCount} PRs ==`);
 if (violations.length === 0) {
   console.log('   all invariants hold.');
 } else {
