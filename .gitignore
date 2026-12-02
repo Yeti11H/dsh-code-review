@@ -13,6 +13,11 @@ work/
 # per-PR review output. All are reproducible from eval/dataset/fetch-aacr.mjs.
 eval/dataset/raw/
 eval/dataset/aacr_src/
-eval/out/
+eval/out/*
+# ...except the published reports, which are the result of a run and are
+# kept in the repository so the numbers can be read without re-running it.
+!eval/out/claude-dev/
+eval/out/claude-dev/*
+!eval/out/claude-dev/*.md
 eval/repos/
 eval/scratch/
