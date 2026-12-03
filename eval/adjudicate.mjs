@@ -24,15 +24,18 @@ import {
 } from './lib/adjudicate.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const outRoot = path.join(here, 'out');
+const defaultOutRoot = path.join(here, 'out');
 
 function parseArgs(argv) {
-  const args = { split: 'dev', perPrLimit: 5, score: false };
+  const args = { split: 'dev', perPrLimit: 5, score: false, outRoot: defaultOutRoot };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--split') args.split = argv[++i];
     else if (a === '--per-pr') args.perPrLimit = Number(argv[++i]);
     else if (a === '--score') args.score = true;
+    // The output root is overridable so the CLI can be exercised against a
+    // throwaway split instead of the published one.
+    else if (a === '--out-root') args.outRoot = path.resolve(argv[++i]);
     else throw new Error(`unknown argument: ${a}`);
   }
   return args;
@@ -40,10 +43,10 @@ function parseArgs(argv) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const splitDir = path.join(outRoot, args.split);
+  const splitDir = path.join(args.outRoot, args.split);
   await mkdir(splitDir, { recursive: true });
 
-  const results = await loadResults(args.split, outRoot);
+  const results = await loadResults(args.split, args.outRoot);
   if (!results.length) {
     console.error(`no results found for split "${args.split}"`);
     process.exitCode = 1;
@@ -52,6 +55,21 @@ async function main() {
 
   const { rows, coverage } = buildReviewQueue(results, { perPrLimit: args.perPrLimit });
   const queueFile = path.join(splitDir, 'review-queue.csv');
+
+  // When scoring, the queue on disk holds the human's decisions and must be
+  // read, not overwritten. Rewriting it first would silently erase every
+  // decision that was made — the script would then always report "no
+  // decisions recorded yet" no matter what the reviewer filled in.
+  const existingDecisions = args.score ? await loadAdjudications(queueFile) : new Map();
+
+  if (args.score && existingDecisions.size) {
+    // Carry the decisions onto the freshly built rows so the file on disk
+    // keeps its filled-in `decision` column.
+    for (const row of rows) {
+      const decision = existingDecisions.get(`${row.prId}|${row.issueId}`);
+      if (decision) row.decision = decision;
+    }
+  }
   await writeReviewQueue(rows, queueFile);
 
   console.log(`== review queue: ${splitDir} ==`);
@@ -96,8 +114,16 @@ async function main() {
   console.log(`   novel (real)       : ${estimate.novel}`);
   console.log(`   duplicates         : ${estimate.dup}`);
   const r = estimate.fpRate;
-  console.log(`   fp rate            : ${(r.point * 100).toFixed(1)}%  (95% CI ${(r.lower * 100).toFixed(1)}% – ${(r.upper * 100).toFixed(1)}%, n=${r.sampleSize})`);
-  console.log(`   projected fp total : ~${estimate.projectedFp} of ${coverage.total} unmatched findings`);
+  // When every unmatched finding was adjudicated, this is a census: the
+  // number is exact and a confidence interval would only add noise.
+  const isCensus = estimate.adjudicated >= coverage.total;
+  if (isCensus) {
+    console.log(`   fp rate            : ${(r.point * 100).toFixed(1)}%  (census, n=${r.sampleSize} — no sampling error)`);
+    console.log(`   projected fp total : ${estimate.projectedFp} of ${coverage.total} unmatched findings (exact)`);
+  } else {
+    console.log(`   fp rate            : ${(r.point * 100).toFixed(1)}%  (95% CI ${(r.lower * 100).toFixed(1)}% – ${(r.upper * 100).toFixed(1)}%, n=${r.sampleSize})`);
+    console.log(`   projected fp total : ~${estimate.projectedFp} of ${coverage.total} unmatched findings`);
+  }
   console.log(`   written            : ${path.relative(process.cwd(), summaryFile)}`);
 }
 

@@ -353,6 +353,56 @@ test('adjudicated false positives widen the precision denominator', () => {
   assert.equal(stats.counts.unmatchedFp, 1);
 });
 
+test('adjudicated novel findings count as true positives, not just sit in the denominator', () => {
+  // A `novel` finding is a real defect the benchmark never recorded, so it
+  // belongs in the numerator as well as the denominator. Charging it to the
+  // denominator without crediting the numerator would penalise the plugin
+  // for the findings that survived adjudication.
+  const adjudications = new Map([['owner/repo#1|i0', 'novel']]);
+  const stats = computeStats([
+    result({
+      buckets: { TP: 1, Known_FP: 0, Conflict: 0, Duplicate: 0, Unmatched: 1 },
+      unmatchedFindings: [{ issueId: 'i0' }],
+    }),
+  ], { adjudications });
+  assert.equal(stats.metrics.precision, 1);
+  // (1 TP + 1 novel) / (1 TP + 1 novel) = 1
+  assert.equal(stats.metrics.precisionWithAdjudicatedUnmatched, 1);
+  assert.equal(stats.counts.unmatchedNovel, 1);
+  assert.equal(stats.counts.unmatchedFp, 0);
+});
+
+test('novel and fp together give the same denominator but the novel ones raise the numerator', () => {
+  const adjudications = new Map([
+    ['owner/repo#1|i0', 'novel'],
+    ['owner/repo#1|i1', 'fp'],
+  ]);
+  const stats = computeStats([
+    result({
+      buckets: { TP: 1, Known_FP: 0, Conflict: 0, Duplicate: 0, Unmatched: 2 },
+      unmatchedFindings: [{ issueId: 'i0' }, { issueId: 'i1' }],
+    }),
+  ], { adjudications });
+  // (1 + 1 novel) / (1 + 1 novel + 1 fp) = 2/3, rounded to 4 decimals
+  assert.equal(stats.metrics.precisionWithAdjudicatedUnmatched, 0.6667);
+  assert.equal(stats.counts.unmatchedNovel, 1);
+  assert.equal(stats.counts.unmatchedFp, 1);
+});
+
+test('adjudicated duplicates stay out of both the numerator and the denominator', () => {
+  const adjudications = new Map([['owner/repo#1|i0', 'dup']]);
+  const stats = computeStats([
+    result({
+      buckets: { TP: 1, Known_FP: 0, Conflict: 0, Duplicate: 0, Unmatched: 1 },
+      unmatchedFindings: [{ issueId: 'i0' }],
+    }),
+  ], { adjudications });
+  // A duplicate is neither a new true positive nor a false positive.
+  assert.equal(stats.metrics.precisionWithAdjudicatedUnmatched, 1);
+  assert.equal(stats.counts.unmatchedNovel, 0);
+  assert.equal(stats.counts.unmatchedFp, 0);
+});
+
 test('recall is null when there are no positives at all (data quality case 4)', () => {
   const stats = computeStats([
     result({ groundTruthCount: 0, buckets: { TP: 0, Known_FP: 2, Conflict: 0, Duplicate: 0, Unmatched: 0 } }),

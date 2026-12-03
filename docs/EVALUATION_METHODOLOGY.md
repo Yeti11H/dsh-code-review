@@ -28,11 +28,14 @@
 
 1. 插件报出来的东西**准**：5 个 TP 全部经人工核对与专家标注一致，
    已知误报只有 1 条（Precision 71.4%，且是下界）。
+   4 条未匹配发现已**全量人工裁定**（2 条真缺陷、2 条误报），
+   并入后 Precision 为 63.6% —— 所以精确率的诚实区间是 **63.6% – 71.4%**。
 2. 插件**漏得多**：Recall 3.9%。但这个数字有三个独立的下界来源 ——
    52.6% 的标注是 `File Level` / `Repo Level`（位置匹配原理上够不到）、
    26.3% 的 PR 根本没跑完、以及插件自身 86.9% 的降级率。
 3. **真正该修的不是模型，是四个工程缺陷**：证据门对 CRLF 文件的换行归一化不完整
-   （§7.5，43 条被拒引用里 36 条其实是错的）、prompt 预算切分算漏了上下文窗口
+   （§7.5，176 条引用里误拒了 8 条本来正确的；**已修**，见 §7.5）、
+   prompt 预算切分算漏了上下文窗口
    （§7.2 / §7.4）、omission 列表未截断（§7.1）、候选数超限让整场审查作废（§7.3）。
 
 **降级率的来源已分离**（`eval/checks/verdict-sensitivity.mjs`）：
@@ -729,6 +732,34 @@ node eval/adjudicate.mjs --split dev --score  # 读回裁定，输出误报率 +
 报告里所有抽样数字都**明确标注为抽样估计**，并给出样本量。
 没有裁定时，报告打印的 Precision 是**下界**（`Unmatched` 尚未进分母）。
 
+**本次 dev 跑批的实际结果**：未匹配发现共 4 条，**全部进入裁定队列**
+（4 ≤ 每 PR 上限 5，因此是全量而非抽样），裁定结果为 **2 条 `novel`（真缺陷）+
+2 条 `fp`（误报）**。因此：
+
+| 口径 | 公式 | 值 |
+|---|---|---|
+| 主指标（保守，未匹配发现不进分母） | 5 / 7 | **0.714** |
+| 并入裁定结果 | (5 + 2) / (7 + 2 + 2) | **0.636** |
+
+**精确率的诚实区间是 63.6% – 71.4%**，两个数都是同一个口径的不同证据完整度。
+
+**裁定怎么进入指标**（`eval/lib/stats.mjs`）：
+
+| 裁定 | 进分子？ | 进分母？ | 理由 |
+|---|---|---|---|
+| `novel` | 是 | 是 | 基准漏记的真缺陷，插件报对了 |
+| `fp` | 否 | 是 | 可证伪的误报 |
+| `dup` | 否 | 否 | 重复另一条发现，既不是新真阳也不是误报 |
+
+> **踩过的坑**：最初的实现只把 `fp` 加进分母，`novel` 两边都不加 ——
+> 也就是**惩罚了通过裁定的发现**。改正后 `novel` 同时进分子和分母，
+> 这条规则由 `eval/tests/pipeline.test.mjs` 钉死。
+
+**裁定脚本本身也有一个 bug**：`--score` 原本会**先重写 review queue 再读它**，
+于是每次都把人工填的 `decision` 列清空，然后报「还没有裁定」。
+修好之后写了一个端到端测试（`eval/tests/adjudicate-cli.test.mjs`）钉住这个行为。
+这个 bug 值得记一笔：**工具链自己也会骗你**，所以「脚本跑完了」不等于「数字是对的」。
+
 ---
 
 ## 6. 已知局限
@@ -954,13 +985,26 @@ return lines.slice(e.lineRange[0] - 1, e.lineRange[1]).join('\n')
 
 | 口径 | 数量 |
 |---|---|
-| 检查的引用条数 | 123 |
-| 通过插件的比较 | 80 |
-| 通过正确的比较 | 116 |
-| **被插件拒绝但其实正确** | **36** |
-| 被插件拒绝且确实错误 | 7 |
+| 检查的引用条数（去重后） | 176 |
+| 通过修复前的比较 | 164 |
+| 通过修复后的比较 | 172 |
+| **被修复前拒绝、但其实正确** | **8** |
+| 被拒绝且确实错误 | 4 |
 
-**即 43 条被拒的引用里，36 条（83.7%）是对的**，错的是那 7 条。
+**即 12 条被拒的引用里，8 条（66.7%）是对的**，错的是那 4 条。
+这 8 条**全部来自 FreeCAD 一个 PR** —— 也就是唯一一个有 CRLF 快照、
+且真的跑到了证据门这一步的 PR。
+
+> **口径更正（2026-12-03）**：本节早先写的是「123 条检查、36 条被误拒」。
+> 那两个数都错在**重复计数**上：旧脚本对每个被降级的发现，把整个 PR 的
+> 引用清单重新遍历一遍，于是同一条引用被数了多次（FreeCAD 有 4 个被降级的
+> 发现，8 条不同的引用就被数成 32 条）。现在的脚本按引用**去重**后统计，
+> 并且直接调用插件导出的 `evidenceMatches` 而不是重写一遍比较逻辑 ——
+> 后者曾经因为没有把整个快照传进去（`side: 'before'` 的证据取不到文件）
+> 而误报出 11 处「回归」。
+>
+> 更正后的数是**更小**的（8 条而不是 36 条）。缺陷本身没有变，
+> 变的只是它的量级 —— 讲的时候用新的数。
 
 **这不是评测侧造成的**：`core.autocrlf=false`，而 git blob 里本来就是 CRLF ——
 这些仓库**在仓库里就存成 CRLF**。用插件自己导出的 `evidenceMatches` 直接测，
@@ -969,17 +1013,22 @@ return lines.slice(e.lineRange[0] - 1, e.lineRange[1]).join('\n')
 ```ts
 evidenceMatches({ file: 'a.cpp', lineRange: [1, 2], side: 'after', quote: 'line1\nline2' },
                 { sources: { 'a.cpp': 'line1\r\nline2\r\nline3' }, before: {} })
-// => false，同样内容换成 LF 文件则 => true
+// => 修复前 false（同样内容换成 LF 文件则 true），修复后 true
 ```
 
-**修复方向**（一行）：把 `split('\n')` 换成 `split(/\r?\n/)`，
-这样就没有任何一行会留下残留的 `\r`。
+**修复**（一行，已实施）：把 `split('\n')` 换成 `split(/\r?\n/)`，
+这样就没有任何一行会留下残留的 `\r`。只改左边；右边的
+`quote.replace(/\r\n/g, '\n')` 保持原样，所以 LF 文件的比较行为逐字节不变。
 
-**评测侧的处理**：`eval/checks/crlf-evidence.mjs` 复现插件的比较方式，
-并与正确的比较方式对照，把「被误拒」和「真错」分开。
-`eval/tests/crlf-evidence.test.mjs` 用插件**自己导出的函数**把行为钉死（6 项测试）。
+**评测侧的处理**：`eval/checks/crlf-evidence.mjs` 调用插件导出的
+`evidenceMatches`（修复后的版本），与修复前的实现逐条对照，
+把「被误拒」和「真错」分开，并报告是否有**回归**（修复前通过、修复后不通过）。
+`eval/tests/crlf-evidence.test.mjs` 用插件**自己导出的函数**把行为钉死
+（9 项测试，含「修复不能把门放空」的反向用例）。
 
-**这条缺陷照旧暴露，不被修掉** —— 报告里的 `引用与快照不匹配 = 7` 就是它造成的。
+**这条缺陷已修复，但基线数字仍是修复前跑出来的**：报告里的
+`引用与快照不匹配 = 7` 就是它造成的。要拿到修复后的端到端数字，
+需要用修复后的插件重跑 dev 切分（见 §12）。
 
 ---
 
@@ -1091,17 +1140,53 @@ return lines.slice(e.lineRange[0] - 1, e.lineRange[1]).join('\n').replace(/\r\n/
 | `eval/checks/prompt-budget.mjs` | 用插件自己的规则重算每个 PR 的扫描 prompt 体积，定位「Prompt budget exceeded」 |
 | `eval/checks/recall-ceiling.mjs` | 统计正样本按上下文层级的分布，判断合并 Recall 为何是下界 |
 | `eval/checks/downgrade-attribution.mjs` | 把每一次降级归因到具体原因（模型自己保守 / 证据门否决 / 基准没有业务规则） |
-| `eval/checks/crlf-evidence.mjs` | 复现证据门对 CRLF 文件的比较，与正确归一化对照，量化被误拒的引用 |
+| `eval/checks/crlf-evidence.mjs` | 用插件导出的 `evidenceMatches` 逐条重放模型自己的引用，与修复前的实现对照，量化被误拒的引用**并报告是否有回归** |
 | `eval/lib/repo-cache.mjs` | 按需下载校验快照仓库 |
 | `eval/lib/fixture.mjs` | 构造 fixture（scoped / unscoped），保证 diff 不变量 |
 | `eval/verify-fixture.mjs` | **逐字节**验证 `git diff HEAD` == PR 的真实改动 |
 | `eval/manual-fixture.mjs` | 造一个 PR 的 fixture 并留在盘上，供**人工**核对 diff（第 4 步关卡用） |
 | `eval/lib/match.mjs` | 分桶计算与脏数据规整 |
-| `eval/lib/stats.mjs` | 指标计算（含不可达扣减、Wilson 区间） |
+| `eval/lib/stats.mjs` | 指标计算（含不可达扣减、Wilson 区间、裁定结果并入） |
 | `eval/lib/oracle.mjs` | 已知答案后端：跑通必须 Precision=1.0、Recall=1.0 |
 | `eval/lib/harness.mjs` | 无头驱动插件；含 `ScriptedAdapter` / `DeepSeekAdapter` / `ClaudeAdapter` 三个后端 |
-| `eval/adjudicate.mjs` | 分层裁定队列 + CSV 往返 + 误报率区间 |
+| `eval/adjudicate.mjs` | 分层裁定队列 + CSV 往返 + 误报率区间（`--out-root` 可指向任意切分，便于测试） |
 | `eval/report.mjs` | 从磁盘产物生成 Markdown 报告 |
-| `eval/tests/pipeline.test.mjs` | 60 项单元测试 |
+| `eval/tests/pipeline.test.mjs` | 指标与分桶的单元测试 |
+| `eval/tests/crlf-evidence.test.mjs` | 用插件自己导出的函数把 CRLF 行为钉死（含反向用例） |
+| `eval/tests/adjudicate-cli.test.mjs` | 裁定 CLI 的端到端测试：裁定必须能活过一次 `--score` |
 
 **所有统计数字都由脚本生成。** 报告文件是产物，不是记录。
+
+---
+
+## 10. 人工关卡：亲眼核对一个夹具
+
+自动检查（`eval/verify-fixture.mjs`）确认了 19 个 PR 的夹具 diff 与 PR 的真实改动
+**逐字节相同**。流程还要求一次**人工**核对 —— 因为「脚本说它对」和「人看过它对」
+是两件事。
+
+本次核对的对象是 `ppy/osu#33423`：
+
+```bash
+node eval/manual-fixture.mjs --pr ppy/osu#33423 --keep
+git -C "eval/repos/fixtures/ppy__osu/manual-33423" diff HEAD
+```
+
+核对结果：
+
+| 检查 | 结果 |
+|---|---|
+| 夹具的 `git diff HEAD` 与 PR 真实改动 | **3091 字节，IDENTICAL**（`cmp` 逐字节相同） |
+| 改动行数 | 夹具 26 行 = 参考 diff 26 行 |
+| 改动文件 | `RhythmEvaluator.cs`、`DifficultyCalculationUtils.cs` 两个，与 PR 一致 |
+| 数据集给该 PR 的 8 条正例是否落在 diff 的 hunk 内 | **8 / 8 全部落在 hunk 内**（无部分重叠、无落在外面） |
+| 每条标注指向的那几行代码是否真的是它描述的内容 | **逐条读过，全部吻合** |
+
+第 4 项是关键：它证明的不只是「diff 复制对了」，而是**标注者看的那几行代码，
+就是插件会看到的那几行代码**。例如标注 `DifficultyCalculationUtils.cs:76-81`
+（`File Level`，`Code Defect`）指向的正是新加的 `SmoothstepBellCurve` 函数体，
+而标注 `RhythmEvaluator.cs:71-76`（`Diff Level`）指向的正是新写的
+`reverseDeltaDifferenceRatio` / `deltaDifferenceFraction` 两行。
+
+**这一步的产出**：面试时可以说「我保证过插件看到的改动和标注者看到的一致」，
+而且这句话有字节级和逐行级两重证据支撑，不是「脚本跑过了」。
