@@ -36,7 +36,9 @@
 3. **真正该修的不是模型，是四个工程缺陷**：证据门对 CRLF 文件的换行归一化不完整
    （§7.5，176 条引用里误拒了 8 条本来正确的；**已修**，见 §7.5）、
    prompt 预算切分算漏了上下文窗口
-   （§7.2 / §7.4）、omission 列表未截断（§7.1）、候选数超限让整场审查作废（§7.3）。
+   （§7.2 / §7.4 —— 这两节是同一个缺陷的两个视角；
+   真实超限幅度是限额的 **101% – 303%**，5 个 PR 全部是第一个批次就超限）、
+   omission 列表未截断（§7.1）、候选数超限让整场审查作废（§7.3）。
 
 **降级率的来源已分离**（`eval/checks/verdict-sensitivity.mjs`）：
 若把 `needs_check` 也算作报告出来，Recall 从 3.9% 升到 13.1%、
@@ -867,17 +869,38 @@ scopeLimitations: [...snapshot.omissions, ...context.notes]
 
 **位置**：`src/services/git.ts` 的 `splitLargeChanges` + `src/services/reviewer.ts:247`
 
-批次切分只看 diff 的字节数，但每批的 prompt 里还带着每个文件的
+批次切分只看 diff 的字节数，但每批的 prompt 里还带着每个**批次条目**的
 `numberedContext`（带行号的源码窗口），**这部分完全没被计入预算**。
 
-**实测**（`eval/checks/measure-scan-prompt.mjs`，cline）：
+> **口径更正（2026-12-03）**
+>
+> 本节此前把「每个文件」和「每个批次条目」混为一谈，并据此得出
+> 「批次切分只数 diff 字节」这一较轻的结论。**重测后确认：那不是全部。**
+>
+> `splitDiff` 会把**同一个文件**切成多个 part，而 `reviewer.ts:239`
+> 是按 **part** 遍历来构造 `batchCode` 的 —— 于是**每个 part 都会带一份
+> 完整的 `numberedContext`**。一个被切成 21 个 part 的文件，就在同一批里
+> 贡献了 21 份源码窗口。
+>
+> 这解释了为什么 45 000 字节的批次上限**根本没有起到约束作用**：
+> 它按 part 累加 diff 字节，但真实成本是 `part 数 × 最多 6 000 字符`。
+>
+> 因此本节与 §7.4 说的**是同一个缺陷**，不是两个。
+> 之前 §7.4 那张表里「单批就超限」与「分批缺陷」的分类也是错的，
+> 因为那张表按「整个 PR 拼成一个大 prompt」测算，而插件实际是
+> **按批次**发送的。已按批次重测，见 §7.4 的新表。
+
+**实测**（`eval/checks/prompt-budget.mjs`，按插件真实批次，cline）：
 
 ```
-batch 0: files=67  diff=44079  context=195692  payload=239771  ** OVER by 149771 **
-batch 1: files=21  diff=15497  context=51168   payload=66665
+batch#0: 67 parts / 15 distinct files
+          diff      = 44 079 B   (批次上限 45 000 —— 合法)
+          context   = 227 967 B  (未被计入预算)
+          payload   = 272 889    限额 90 000 —— 超 182 889 (303%)
 ```
 
-第一批的真实 payload 是 239771 字符，预算 90000，**超了 149771**。
+同一批只有 **15 个不同的文件**，却因为切成 67 个 part 而背上了
+67 份源码窗口。`ToolExecutor.ts` 一个文件单独贡献了 70 708 字符。
 
 **表现**：审查直接失败，报
 `Prompt budget exceeded; reduce batch size or business context`。
@@ -910,13 +933,13 @@ if (raw.length > max) throw new Error(`Model exceeded candidate limit (${max}); 
 
 ---
 
-### 7.4 扫描 prompt 超预算：批量切分只算 diff 字节
+### 7.4 扫描 prompt 超预算：批次切分没有约束真实成本
 
 **位置**：`src/services/reviewer.ts:247`（切分）与 `src/services/reviewer.ts:125`（判超）
 
 批量切分 `splitLargeChanges` 只按 **diff 字节数**决定批次大小，
-但每个文件的扫描 prompt 里还带着最多 **6 000 字符**的编号源码窗口，
-以及该文件的完整 diff。判超的条件是
+但每个**批次条目**的扫描 prompt 里还带着最多 **6 000 字符**的编号源码窗口，
+以及该条目的完整 diff。判超的条件是
 
 ```ts
 if (request.prompt.length + request.system.length > (this.options.maxPromptChars ?? 90_000))
@@ -924,31 +947,46 @@ if (request.prompt.length + request.system.length > (this.options.maxPromptChars
 ```
 
 也就是说，**切分时没有把上下文窗口算进去**，于是「每批都合法」的假设不成立。
-
-**实测**（`cline/cline#5524`）：18 个改动文件，92 个源码文件，
-扫描 prompt 实测 **104 345 字符 = 限额的 116%** → 整场审查失败，0 条发现。
+更糟的是 `splitDiff` 会把同一文件切成多个 part，而 `reviewer.ts:239`
+按 part 构造 prompt —— 同一批里同一个文件会被重复计入多份源码窗口（详见 §7.2）。
 
 **全量实测（19 PR 的真实模型跑批）**：5 个 PR 因 `Prompt budget exceeded` 中止，
 占 **26.3%（5/19）**，涉及的 57 个正样本全部算作漏报。
 
-| PR | 改动文件 | 扫描 prompt 字符数 | 相对限额 | 中止原因 |
-| --- | --- | --- | --- | --- |
-| keycloak/keycloak#37504 | 18 | 112 685 | 125% | 单批就超限 |
-| cline/cline#5524 | 18 | 104 345 | 116% | 单批就超限 |
-| ollama/ollama#12185 | 23 | 87 638 | 97% | **分批缺陷**：单批合法，切批后仍超 |
-| gofr-dev/gofr#1395 | 24 | 74 566 | 83% | **分批缺陷** |
-| keycloak/keycloak#37465 | 9 | 44 140 | 49% | **分批缺陷** |
+下表按**插件真实批次**测算（`eval/checks/prompt-budget.mjs`，
+复用插件自己的 `splitLargeChanges` 与 `getContext`）：
 
-**这里有两种不同的失败**，必须分开看：
+| PR | 改动文件 | 批次数 | 超限批次 | 该批 parts / 不同文件 | diff 字节 | 源码窗口字节 | prompt 字符 | 相对限额 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| cline/cline#5524 | 18 | 2 | #0 | 67 / 15 | 44 079 | 227 967 | **272 889** | **303%** |
+| gofr-dev/gofr#1395 | 24 | 2 | #0 | 80 / 20 | 44 900 | 163 785 | **209 528** | **233%** |
+| ollama/ollama#12185 | 23 | 1 | #0 | 47 / 23 | 28 775 | 123 383 | **153 001** | **170%** |
+| keycloak/keycloak#37504 | 18 | 2 | #0 | 30 / 12 | 44 593 | 97 007 | **142 443** | **158%** |
+| keycloak/keycloak#37465 | 9 | 1 | #0 | 22 / 9 | 20 041 | 70 265 | **91 149** | **101%** |
 
-- **单批就超限**（前两个）：prompt 本身太大，任何切分策略都救不了，只能改配置。
-- **分批缺陷**（后三个）：单批明明合法（87 638 < 90 000），切批之后反而超限。
-  这正是 §7.2 那个缺陷 —— 切分时只数 diff 字节，不数每个文件 6 000 字符的
-  编号源码窗口，所以「每批都合法」的假设不成立。
+其余 14 个 PR 的最大批次都在 64 651 字符以下（71% 限额），未触发中止。
 
-**评测侧的处理**：`eval/checks/prompt-budget.mjs` 用插件自己的规则
-（同样的窗口大小、同样的字符上限）重算每个 PR 的扫描 prompt 体积，
+> **口径更正（2026-12-03）**
+>
+> 本节此前那张表把「整个 PR 拼成一个大 prompt」当作插件实际发送的内容，
+> 并据此把 5 个 PR 分为「单批就超限」（2 个）与「分批缺陷」（3 个），
+> 还给出 ollama「87 638 = 97%，单批合法」这样的结论。**这些数字是错的。**
+>
+> 插件是**按批次**发送的，正确测算必须先调用 `splitLargeChanges`。
+> 重测后：5 个 PR **全部**是第一个批次就超限，且超限幅度比旧表大得多
+> （旧表说 116%–49%，实际 303%–101%）。旧的「两种失败」分类作废 ——
+> **只有一种失败**：批次切分没有约束真实成本。
+>
+> 修正后的数字没有改变任何结论性事实：**仍然是 5/19 个 PR 中止**、
+> **仍然占 57 条正样本**，Recall 分母仍是 153。只是「超了多少」变了，
+> 而「超了多少」正是面试官会追问的那一句。
+
+**评测侧的处理**：`eval/checks/prompt-budget.mjs` 直接调用插件自己的
+`splitLargeChanges` 与 `getContext`，按批次重算每个 PR 的扫描 prompt 体积，
 把「失败」和「为什么会失败」分开报。这条缺陷**照旧暴露**，不被修掉。
+
+> 该脚本此前是**手抄**插件的切分逻辑（因此会随插件漂移），
+> 且按整 PR 测算。现已改为直接复用插件代码 —— 插件改了，数字自动跟着变。
 
 **这些中止的 PR 怎么计入指标**：它们的正样本**保留在 Recall 分母里**（中止即漏报），
 并在报告 §2 单独列表。理由是排除它们等于给插件免掉没做完的活。
@@ -1129,7 +1167,7 @@ return lines.slice(e.lineRange[0] - 1, e.lineRange[1]).join('\n').replace(/\r\n/
 | `eval/checks/check-gt-coverage.mjs` | 核对二：行号是否落在改动行上 |
 | `eval/checks/check-gt-anchor.mjs` | 核对三：标注锚在哪个 diff 定义上 |
 | `eval/checks/check-snapshot-coverage.mjs` | 快照里是否真的含有该 PR 的 source/target commit |
-| `eval/checks/measure-scan-prompt.mjs` | 量真实扫描 prompt 的体积（缺陷 #2 的证据） |
+| `eval/checks/measure-scan-prompt.mjs` | 单个 PR 的批次 prompt 体积明细（缺陷 #2 的证据） |
 | `eval/checks/diagnose-oracle-residuals.mjs` | oracle 自检不达标时，逐条归类残差形状 |
 | `eval/checks/check-annotation-duplication.mjs` | 量化同位置同类别的重复标注（§3.6） |
 | `eval/checks/check-gt-pointing-at-nothing.mjs` | 找出指向空白行的不可达标注（§3.5） |
@@ -1137,7 +1175,7 @@ return lines.slice(e.lineRange[0] - 1, e.lineRange[1]).join('\n').replace(/\r\n/
 | `eval/checks/audit-invariants.mjs` | 在**真实产物**上校验 12 条分桶不变量（每条发现只进一个桶、正负例各自只被认领一次、负例全量普查、分母守恒） |
 | `eval/checks/verdict-sensitivity.mjs` | 用不同判定口径重算指标，量化 `needs_check` 降级对数字的影响 |
 | `eval/checks/project-full-run.mjs` | 从实测的 dev 跑批外推 test 切分的 token 成本与墙钟时间 |
-| `eval/checks/prompt-budget.mjs` | 用插件自己的规则重算每个 PR 的扫描 prompt 体积，定位「Prompt budget exceeded」 |
+| `eval/checks/prompt-budget.mjs` | 按插件真实批次重算每个 PR 的扫描 prompt 体积，定位「Prompt budget exceeded」 |
 | `eval/checks/recall-ceiling.mjs` | 统计正样本按上下文层级的分布，判断合并 Recall 为何是下界 |
 | `eval/checks/downgrade-attribution.mjs` | 把每一次降级归因到具体原因（模型自己保守 / 证据门否决 / 基准没有业务规则） |
 | `eval/checks/crlf-evidence.mjs` | 用插件导出的 `evidenceMatches` 逐条重放模型自己的引用，与修复前的实现对照，量化被误拒的引用**并报告是否有回归** |

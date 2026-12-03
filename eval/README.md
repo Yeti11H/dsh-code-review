@@ -21,12 +21,19 @@ npm run build        # 评测脚本 import 的是 dist/ 里的产物
 ## 环境变量
 
 ```bash
-export DEEPSEEK_API_KEY=sk-...       # 真实模型后端需要
+export ANTHROPIC_AUTH_TOKEN=...       # `--backend claude` 需要
+export ANTHROPIC_BASE_URL=...         # 可选，默认 https://api.anthropic.com
+export DEEPSEEK_API_KEY=sk-...        # `--backend deepseek` 需要
 export DEEPSEEK_BASE_URL=https://api.deepseek.com   # 可选，默认即此值
 ```
 
-未设置 API key 时，`--backend deepseek` 会失败；`--backend oracle` 和
-`--backend deterministic` 不需要。
+未设置 API key 时，`--backend claude` / `--backend deepseek` 会失败；
+`--backend oracle` 和 `--backend deterministic` 不需要。
+
+> **本仓库实际跑的数字用的是 `--backend claude --model claude-opus-5-5`。**
+> token 从 `~/.claude/settings.json` 的 `env.ANTHROPIC_AUTH_TOKEN` 读取后
+> 显式传入环境 —— Claude Code 会把 token 注入自己的进程，但**不会**导出到
+> 子进程的 `process.env`，而 `eval/run.mjs` 读的是 `process.env`。
 
 ---
 
@@ -49,7 +56,7 @@ node eval/verify-fixture.mjs --split all \
   --repos "ppy/osu,sveltejs/svelte,symfony/symfony"
 
 # 5. 跑评测
-node eval/run.mjs --split dev --backend deepseek --model deepseek-chat
+node eval/run.mjs --split dev --backend claude --model claude-opus-5-5
 
 # 6. 未匹配发现的裁定（分层抽样 + Wilson 区间）
 node eval/adjudicate.mjs --split dev           # 生成 review-queue.csv
@@ -67,7 +74,8 @@ node eval/report.mjs --split dev
 |---|---|---|
 | `oracle` | 从 Ground Truth 反推答案的确定性适配器 | **流水线自检**。跑通必须 Precision=1.0、Recall=1.0；不达标说明缺陷在匹配/夹具/抽取，不在插件 |
 | `deterministic` | 脚本化适配器，不返回任何发现 | 走通管道形状，不产生质量信号 |
-| `deepseek` | 真实模型 | 正式评测 |
+| `claude` | Anthropic Messages API（`claude-opus-5-5`） | **本仓库已发布数字用的就是它** |
+| `deepseek` | DeepSeek 兼容端点 | 备选真实模型后端 |
 
 `oracle` 的输出目录必须和正式评测分开（`--out oracle`）。
 
@@ -81,7 +89,7 @@ node eval/report.mjs --split dev
 --tolerance <n>          行匹配容差，默认 3
 --out <name>             输出到 eval/out/<name>
 --scoped / --unscoped    夹具是否裁剪到 import 闭包（默认 scoped）
---backend <oracle|deterministic|deepseek>
+--backend <oracle|deterministic|deepseek|claude>
 --model <name>           模型 id
 --keep-fixtures          跑完保留 git worktree
 --force                  重跑已完成的 PR
@@ -94,8 +102,8 @@ node eval/report.mjs --split dev
 | 阶段 | 规模 | 用途 |
 |---|---|---|
 | P0 | 3 个 PR | 冒烟，人工核对 `match.json` |
-| P1 | 20 个 PR（dev 切分） | 跑通全流程 + 小规模真实模型 |
-| P2 | 全量 200 个 PR | 正式数字 |
+| P1 | dev 切分（19 个 PR） | 跑通全流程 + 小规模真实模型 —— **本仓库已发布数字用的就是这一档** |
+| P2 | test 切分（179 个 PR） | 正式数字。**未跑**；按实测外推约 2200 万 token、4.6–8.9 小时 |
 
 每次运行结束都会打印：
 
@@ -137,6 +145,7 @@ eval/
   summary.mjs            叙述总结生成
   adjudicate.mjs         裁定 CLI
   verify-fixture.mjs     夹具不变量逐字节验证
+  manual-fixture.mjs     人工核对夹具（把一个 PR 的夹具解出来给人看）
   dataset-stats.mjs      全量分布统计
   out/                   运行产物（.gitignore）
   repos/                 快照与夹具（.gitignore）
@@ -147,11 +156,13 @@ eval/
 ```bash
 node --test eval/tests/pipeline.test.mjs
 node --test eval/tests/crlf-evidence.test.mjs
+node --test eval/tests/adjudicate-cli.test.mjs
 ```
 
 覆盖：行号规整（含越界与缺值）、类别兼容、每个分桶、容差内外、
 同位置多正例、不可达文件扣减、Precision 分母行为、
-Recall 为 null 的情形、Wilson 区间、CSV 往返、裁定队列的确定性与分层。
+Recall 为 null 的情形、Wilson 区间、CSV 往返、裁定队列的确定性与分层、
+CRLF 证据门的正反用例、裁定 CLI 的端到端行为。
 
 仓库自身的测试：
 
@@ -159,4 +170,14 @@ Recall 为 null 的情形、Wilson 区间、CSV 往返、裁定队列的确定�
 npm test
 ```
 
-**评测工作不改动 `src/`。** `git diff --stat -- src/` 必须始终为空。
+**关于 `src/`：** 评测工程本身不改插件逻辑，但为了让缺陷以**可复现的形式**
+暴露出来，评测期间修过一处：`src/services/evidence.ts` 的 CRLF 归一化
+（一行，`split(/\r?\n/)`，见方法论 §7.5）。
+
+```bash
+git diff --stat -- src/   # 应该只有 evidence.ts 一个文件、约 15 行
+```
+
+**已发布的基线数字全部来自修复前的那一版**，这一点在方法论和讲稿里都写明了。
+其余三个已知缺陷（§7.1 / §7.2 / §7.3 / §7.4）**故意不修** ——
+让它们以失败的形式出现在结果里，比悄悄绕过更有信息量。
