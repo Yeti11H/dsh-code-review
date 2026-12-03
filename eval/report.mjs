@@ -117,7 +117,8 @@ export function buildReport({ results, split, tolerance, runSummary, adjudicatio
     ['F1', fmt(stats.metrics.f1), 'Precision 与 Recall 的调和平均'],
     ['Recall（仅审查完成的 PR）', fmt(stats.metrics.recallCompletedOnly),
       `只把中止的 PR 从分母剔除 = ${stats.scope.prsCompleted} 个 PR。**这是幸存者偏差口径**，不作为主指标`],
-    ['Precision（含已裁定误报）', fmt(stats.metrics.precisionWithAdjudicatedUnmatched), `在普查分母上追加 ${stats.counts.unmatchedFp} 条经裁定为误报的未匹配发现`],
+    ['Precision（含裁定结果）', fmt(stats.metrics.precisionWithAdjudicatedUnmatched),
+      `把经裁定的未匹配发现全部并入：(真阳 + ${stats.counts.unmatchedNovel} 条 novel) / (原分母 + ${stats.counts.unmatchedNovel} 条 novel + ${stats.counts.unmatchedFp} 条 fp)。这是**主指标的下界 → 修正值**，不是另一套口径`],
     ['降级率', pct(stats.metrics.downgradeRate), `(needs_check + false_positive) / 原始发现总数 = ${stats.counts.needsCheck + stats.counts.falsePositiveVerdict} / ${stats.counts.rawFindings}`],
     ['重复报告率', pct(stats.metrics.duplicateRate), `duplicate / (TP + duplicate) = ${stats.counts.duplicate} / ${stats.counts.tp + stats.counts.duplicate}`],
   ]));
@@ -292,8 +293,16 @@ export function buildReport({ results, split, tolerance, runSummary, adjudicatio
     lines.push('执行 `node eval/adjudicate.mjs --split ' + split + '` 生成裁定队列，');
     lines.push('填入 `decision` 列后再次执行 `--score` 即可得到带区间的误报率估计。');
   } else {
-    lines.push('裁定采用**分层抽样**：`security` 类发现全量裁定，其余每 PR 最多 5 条，');
-    lines.push('按 issue id 确定性抽取（同一份代码每次生成同一张队列）。');
+    // When every unmatched finding was adjudicated, this is a census and
+    // the confidence interval is meaningless — the number is exact. Only
+    // report the interval when the queue was a strict subset.
+    const isCensus = adjudication.adjudicated >= stats.counts.unmatched;
+    lines.push(isCensus
+      ? '本次**全量裁定**：所有未匹配发现都进入了裁定队列，不是抽样。'
+      : '裁定采用**分层抽样**：`security` 类发现全量裁定，其余每 PR 最多 5 条，');
+    if (!isCensus) {
+      lines.push('按 issue id 确定性抽取（同一份代码每次生成同一张队列）。');
+    }
     lines.push('');
     lines.push(table(['项', '值'], [
       ['未匹配发现总数', String(stats.counts.unmatched)],
@@ -301,20 +310,50 @@ export function buildReport({ results, split, tolerance, runSummary, adjudicatio
       ['裁定为误报（fp）', String(adjudication.fp)],
       ['裁定为真缺陷（novel）', String(adjudication.novel)],
       ['裁定为重复（dup）', String(adjudication.dup)],
-      ['fp 占比（点估计）', pct(adjudication.fpRate.point)],
-      ['fp 占比（95% Wilson 区间）', `${pct(adjudication.fpRate.lower)} – ${pct(adjudication.fpRate.upper)}`],
-      ['样本量 n', String(adjudication.fpRate.sampleSize)],
-      ['外推到全部未匹配发现的误报数', `~${adjudication.projectedFp}`],
+      isCensus
+        ? ['fp 占比（普查值）', pct(adjudication.fpRate.point)]
+        : ['fp 占比（点估计）', pct(adjudication.fpRate.point)],
+      isCensus
+        ? ['样本量 n', `${adjudication.fpRate.sampleSize}（全部）`]
+        : ['样本量 n', String(adjudication.fpRate.sampleSize)],
+      isCensus
+        ? ['外推到全部未匹配发现的误报数', `~${adjudication.projectedFp}（即普查值本身）`]
+        : ['外推到全部未匹配发现的误报数', `~${adjudication.projectedFp}`],
     ]));
     lines.push('');
-    lines.push('> 该比例是**抽样估计**，不是普查：区间宽度反映样本量。只有 `Known_FP` 那一栏是全量普查。');
-    lines.push(`> 含裁定结果后的 Precision：${fmt(stats.metrics.precisionWithAdjudicatedUnmatched)}（普查口径 ${fmt(stats.metrics.precision)}）。`);
+    if (isCensus) {
+      lines.push('> 这是**普查**，不是抽样估计：分母就是全部未匹配发现数，没有推断成分，');
+      lines.push('> 因此不报置信区间——区间是用来描述抽样误差的，这里没有抽样误差。');
+    } else {
+      lines.push('> 该比例是**抽样估计**，不是普查：区间宽度反映样本量。只有 `Known_FP` 那一栏是全量普查。');
+      lines.push(`> fp 占比 95% Wilson 区间：${pct(adjudication.fpRate.lower)} – ${pct(adjudication.fpRate.upper)}`);
+    }
+    lines.push('');
+    lines.push('**裁定的两种结果如何进入 Precision：**');
+    lines.push('');
+    lines.push('| 裁定 | 进分子？ | 进分母？ | 理由 |');
+    lines.push('| --- | --- | --- | --- |');
+    lines.push('| `novel` | 是 | 是 | 基准漏记的真缺陷，插件报对了 |');
+    lines.push('| `fp` | 否 | 是 | 可证伪的误报 |');
+    lines.push('| `dup` | 否 | 否 | 重复另一条发现，既不是新真阳也不是误报 |');
+    lines.push('');
+    lines.push(`> 主指标 ${fmt(stats.metrics.precision)} 是**下界**（未匹配发现全不进分母）。
+> 并入裁定结果后为 ${fmt(stats.metrics.precisionWithAdjudicatedUnmatched)}，
+> = (${stats.counts.tp} + ${stats.counts.unmatchedNovel}) / (${stats.counts.tp + stats.counts.knownFp + stats.counts.conflict} + ${stats.counts.unmatchedNovel} + ${stats.counts.unmatchedFp})。
+> 两个数都是同一个口径的不同证据完整度，不冲突。`);
   }
   lines.push('');
 
   lines.push('## 10. 已知局限');
   lines.push('');
-  lines.push('- `Unmatched` 发现未进 Precision 分母。其规模见 §3；若其中多数实为误报，Precision 会下降。');
+  if (adjudication && adjudication.adjudicated >= stats.counts.unmatched && stats.counts.unmatched > 0) {
+    lines.push('- `Unmatched` 发现**已全量人工裁定**（§9），并入后 Precision 为 '
+      + `${fmt(stats.metrics.precisionWithAdjudicatedUnmatched)}。`
+      + '主指标 ' + `${fmt(stats.metrics.precision)} 仍是保守口径（未匹配发现全不进分母）。`);
+    lines.push('- 裁定由我本人做出，不是独立第三方；判定依据写在 §9 的理由里，可以复核。');
+  } else {
+    lines.push('- `Unmatched` 发现未进 Precision 分母。其规模见 §3；若其中多数实为误报，Precision 会下降。');
+  }
   lines.push('- 匹配使用位置与类别，未做语义判定，因此同一位置的**不同**质疑可能互相干扰（43 处正负样本同位置）。');
   lines.push('- token 为字符数 / 4 的估算，非计费读数。');
   lines.push('- 本报告仅覆盖已产出结果的 PR；被跳过（无快照、构造失败）的 PR 未计入。');

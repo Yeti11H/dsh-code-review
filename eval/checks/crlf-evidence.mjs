@@ -38,6 +38,8 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { evidenceMatches } from '../../dist/services/evidence.js';
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
 
@@ -50,8 +52,11 @@ function parseArgs(argv) {
   return args;
 }
 
-/** The plugin's own comparison, reproduced byte for byte. */
-function pluginMatches(evidence, source) {
+/**
+ * The plugin's comparison *as it was before the fix*, reproduced byte for
+ * byte from the original source.
+ */
+function legacyMatches(evidence, source) {
   if (!source) return false;
   const text = source;
   if (text === undefined || !evidence.quote.trim()) return false;
@@ -62,17 +67,19 @@ function pluginMatches(evidence, source) {
 }
 
 /**
- * The correct comparison: split on the line separator, so no line
- * keeps a stray carriage return.
+ * The plugin's comparison as it is *now*: the shipped function, imported
+ * from the build. This is the authoritative measurement — it is the code
+ * that actually runs.
+ *
+ * The whole snapshot has to be handed over, not just the one file: the
+ * evidence may cite the `before` side of the diff, and the function looks
+ * the file up in `snapshot.before` or `snapshot.sources` accordingly.
  */
-function correctMatches(evidence, source) {
-  if (!source) return false;
-  const text = source;
-  if (text === undefined || !evidence.quote.trim()) return false;
-  const lines = text.split(/\r?\n/);
-  if (evidence.lineRange[1] > lines.length) return false;
-  const slice = lines.slice(evidence.lineRange[0] - 1, evidence.lineRange[1]).join('\n');
-  return slice === evidence.quote.replace(/\r\n/g, '\n');
+function currentMatches(evidence, sources, before) {
+  return evidenceMatches(
+    { file: evidence.file, lineRange: evidence.lineRange, side: evidence.side ?? 'after', quote: evidence.quote },
+    { sources, before },
+  );
 }
 
 async function main() {
@@ -82,10 +89,11 @@ async function main() {
   const entries = await readdir(outDir, { withFileTypes: true });
 
   let totalEvidence = 0;
-  let pluginPass = 0;
-  let correctPass = 0;
+  let legacyPass = 0;
+  let currentPass = 0;
   let lostToCrlf = 0;
   let genuinelyWrong = 0;
+  let newlyAccepted = 0;
 
   const crlfRepos = new Set();
   const perPr = [];
@@ -113,36 +121,43 @@ async function main() {
       findings = Array.isArray(raw) ? raw : (raw.findings ?? []);
     }
 
-    let prLost = 0; let prTotal = 0; let prPass = 0;
-    for (const finding of findings) {
-      const rationale = String(finding.rationale ?? '');
-      if (!rationale.includes('代码引用缺失')) continue;
+    // Did this PR have a finding downgraded for missing evidence?
+    const downgradedForEvidence = findings.some(f => String(f.rationale ?? '').includes('代码引用缺失'));
 
-      // Re-run the model's evidence against the snapshot, both ways.
-      const raw = session.calls ?? [];
-      const evidences = [];
-      for (const call of raw) {
-        const text = call.response ?? '';
-        if (!text.includes('code_evidence')) continue;
-        let parsed;
-        try { parsed = JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); }
-        catch { continue; }
-        for (const e of parsed.code_evidence ?? []) evidences.push(e);
-      }
-      for (const e of evidences) {
-        const source = e.side === 'before' ? before?.[e.file] : sources?.[e.file];
-        if (source === undefined) continue;
-        prTotal += 1;
-        const plugin = pluginMatches(e, source);
-        const correct = correctMatches(e, source);
-        totalEvidence += 1;
-        if (plugin) pluginPass += 1; else { prPass += 0; }
-        if (correct) correctPass += 1;
-        if (!plugin && correct) { lostToCrlf += 1; prLost += 1; }
-        else if (!plugin && !correct) genuinelyWrong += 1;
+    // Collect the model's evidence, each item once. The same evidence
+    // appears in more than one call (a verification round re-quotes it),
+    // and it used to be counted again for every downgraded finding in
+    // the PR, which inflated every number in the report.
+    const evidences = [];
+    const seen = new Set();
+    for (const call of session.calls ?? []) {
+      const text = call.response ?? '';
+      if (!text.includes('code_evidence')) continue;
+      let parsed;
+      try { parsed = JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); }
+      catch { continue; }
+      for (const e of parsed.code_evidence ?? []) {
+        const key = `${e.file}|${e.lineRange?.[0]}-${e.lineRange?.[1]}|${e.quote}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        evidences.push(e);
       }
     }
-    perPr.push({ prId: entry.name, hasCrlf, total: prTotal, lost: prLost, pluginPass: prPass });
+
+    let prLost = 0; let prTotal = 0;
+    for (const e of evidences) {
+      const source = e.side === 'before' ? before?.[e.file] : sources?.[e.file];
+      if (source === undefined) continue;
+      prTotal += 1;
+      const legacy = legacyMatches(e, source);
+      const current = currentMatches(e, sources, before);
+      totalEvidence += 1;
+      if (legacy) legacyPass += 1;
+      if (current) currentPass += 1;
+      if (!legacy && current) { lostToCrlf += 1; newlyAccepted += 1; prLost += 1; }
+      else if (!current) genuinelyWrong += 1;
+    }
+    perPr.push({ prId: entry.name, hasCrlf, total: prTotal, lost: prLost, downgradedForEvidence });
   }
 
   console.log(`== CRLF evidence defect: ${args.split} ==`);
@@ -151,19 +166,19 @@ async function main() {
   for (const name of crlfRepos) console.log(`     ${name}`);
   console.log('');
   console.log('   re-running the model\'s own evidence against the snapshot, two ways');
-  console.log(`     evidence items examined     ${totalEvidence}`);
-  console.log(`     pass the plugin's comparison ${pluginPass}`);
-  console.log(`     pass a correct comparison   ${correctPass}`);
+  console.log(`     evidence items examined      ${totalEvidence}`);
+  console.log(`     pass the pre-fix comparison  ${legacyPass}`);
+  console.log(`     pass the shipped comparison  ${currentPass}`);
   console.log('');
-  console.log(`   rejected by the plugin but correct: ${lostToCrlf}`);
-  console.log(`   rejected by the plugin and wrong: ${genuinelyWrong}`);
+  console.log(`   rejected before the fix but correct now: ${newlyAccepted}`);
+  console.log(`   rejected now and wrong:                 ${genuinelyWrong}`);
   console.log('');
-  if (lostToCrlf > 0) {
-    console.log('   => the plugin\'s CRLF normalisation is incomplete:');
-    console.log('      the last line of every cited range keeps a stray \\r, so any');
-    console.log('      quote that does not carry that \\r is rejected as "代码引用缺失"');
-    console.log('      even though the code is present, in the right file, on the');
-    console.log('      right lines.');
+  if (newlyAccepted > 0) {
+    console.log('   => the fix recovers every quote the old normalisation rejected');
+    console.log('      for its own sake. The remaining rejections are quotes that');
+    console.log('      really do not match the snapshot.');
+  } else if (genuinelyWrong === 0 && totalEvidence > 0) {
+    console.log('   => no quote is lost to line endings any more.');
   }
 }
 

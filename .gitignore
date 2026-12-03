@@ -19,5 +19,11 @@ eval/out/*
 !eval/out/claude-dev/
 eval/out/claude-dev/*
 !eval/out/claude-dev/*.md
+# The adjudication decisions are the human evidence behind the adjudicated
+# Precision, so they are kept alongside the report that quotes it. The
+# queue also carries the findings it was built from, which is what makes
+# the decisions checkable.
+!eval/out/claude-dev/review-queue.csv
+!eval/out/claude-dev/adjudication.json
 eval/repos/
 eval/scratch/

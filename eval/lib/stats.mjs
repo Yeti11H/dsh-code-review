@@ -164,10 +164,19 @@ export function computeStats(results, { adjudications = new Map(), tolerance = 3
   const precision = precisionDenominator > 0 ? precisionNumerator / precisionDenominator : null;
   const recall = recallDenominator > 0 ? positivesCovered / recallDenominator : null;
 
-  // A wider Precision that also charges the unmatched findings which were
-  // adjudicated as false positives.
-  const wideDenominator = precisionDenominator + unmatchedFp;
-  const widePrecision = wideDenominator > 0 ? precisionNumerator / wideDenominator : null;
+  // A wider Precision that folds the adjudicated unmatched findings in.
+  //
+  // `novel` findings are real defects the benchmark never recorded, so they
+  // are true positives: they belong in the numerator *and* the denominator.
+  // `fp` findings belong in the denominator only. `dup` findings are in
+  // neither — a restatement of another finding is neither a new true
+  // positive nor a false positive.
+  //
+  // Charging `fp` without crediting `novel` would penalise the plugin for
+  // the very findings that survived adjudication, so both are folded in.
+  const wideNumerator = precisionNumerator + unmatchedNovel;
+  const wideDenominator = precisionDenominator + unmatchedNovel + unmatchedFp;
+  const widePrecision = wideDenominator > 0 ? wideNumerator / wideDenominator : null;
 
   const f1 = precision !== null && recall !== null && (precision + recall) > 0
     ? (2 * precision * recall) / (precision + recall)

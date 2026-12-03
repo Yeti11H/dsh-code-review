@@ -1,0 +1,141 @@
+{
+  "split": "claude-dev",
+  "adjudicated": 4,
+  "fp": 2,
+  "novel": 2,
+  "dup": 0,
+  "fpRate": {
+    "point": 0.5,
+    "lower": 0.15,
+    "upper": 0.85,
+    "sampleSize": 4
+  },
+  "novelRate": {
+    "point": 0.5,
+    "lower": 0.15,
+    "upper": 0.85,
+    "sampleSize": 4
+  },
+  "projectedFp": 2,
+  "unmatchedTotal": 4,
+  "coverage": {
+    "total": 4,
+    "queued": 4,
+    "perPr": {
+      "astral-sh/uv#11088": {
+        "total": 0,
+        "queued": 0,
+        "fullCensus": 0,
+        "sampled": 0
+      },
+      "ClickHouse/ClickHouse#80597": {
+        "total": 0,
+        "queued": 0,
+        "fullCensus": 0,
+        "sampled": 0
+      },
+      "cline/cline#5524": {
+        "total": 0,
+        "queued": 0,
+        "fullCensus": 0,
+        "sampled": 0
+      },
+      "comfyanonymous/ComfyUI#7952": {
+        "total": 0,
+        "queued": 0,
+        "fullCensus": 0,
+        "sampled": 0
+      },
+      "comfyanonymous/ComfyUI#8446": {
+        "total": 3,
+        "queued": 3,
+        "fullCensus": 0,
+        "sampled": 3
+      },
+      "elastic/elasticsearch#118998": {
+        "total": 0,
+        "queued": 0,
+        "fullCensus": 0,
+        "sampled": 0
+      },
+      "electron/electron#45671": {
+        "total": 0,
+        "queued": 0,
+        "fullCensus": 0,
+        "sampled": 0
+      },
+      "FreeCAD/FreeCAD#22744": {
+        "total": 0,
+        "queued": 0,
+        "fullCensus": 0,
+        "sampled": 0
+      },
+      "gofr-dev/gofr#1395": {
+        "total": 0,
+        "queued": 0,
+        "fullCensus": 0,
+        "sampled": 0
+      },
+      "google-gemini/gemini-cli#5793": {
+        "total": 0,
+        "queued": 0,
+        "fullCensus": 0,
+        "sampled": 0
+      },
+      "immich-app/immich#16893": {
+        "total": 0,
+        "queued": 0,
+        "fullCensus": 0,
+        "sampled": 0
+      },
+      "keycloak/keycloak#37465": {
+        "total": 0,
+        "queued": 0,
+        "fullCensus": 0,
+        "sampled": 0
+      },
+      "keycloak/keycloak#37504": {
+        "total": 0,
+        "queued": 0,
+        "fullCensus": 0,
+        "sampled": 0
+      },
+      "mpv-player/mpv#16164": {
+        "total": 1,
+        "queued": 1,
+        "fullCensus": 1,
+        "sampled": 0
+      },
+      "ollama/ollama#12185": {
+        "total": 0,
+        "queued": 0,
+        "fullCensus": 0,
+        "sampled": 0
+      },
+      "ppy/osu#33423": {
+        "total": 0,
+        "queued": 0,
+        "fullCensus": 0,
+        "sampled": 0
+      },
+      "sveltejs/svelte#16232": {
+        "total": 0,
+        "queued": 0,
+        "fullCensus": 0,
+        "sampled": 0
+      },
+      "symfony/symfony#60342": {
+        "total": 0,
+        "queued": 0,
+        "fullCensus": 0,
+        "sampled": 0
+      },
+      "timescale/timescaledb#7915": {
+        "total": 0,
+        "queued": 0,
+        "fullCensus": 0,
+        "sampled": 0
+      }
+    }
+  }
+}

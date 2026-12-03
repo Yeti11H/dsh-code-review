@@ -123,14 +123,15 @@ eval/
     repo-cache.mjs      按需下载并校验仓库快照
     fixture.mjs         构造夹具（scoped / unscoped）
     match.mjs           分桶计算 + 脏数据规整
-    stats.mjs           指标计算（含不可达扣减、Wilson 区间）
+    stats.mjs           指标计算（含不可达扣减、Wilson 区间、裁定结果并入）
     harness.mjs         挂载插件并驱动一次审查
     oracle.mjs          已知答案后端
     adjudicate.mjs      裁定队列 + 区间估计
   checks/               16 个检查脚本（数据源核对 / 不变量审计 / 缺陷量化 / 成本外推）
   tests/
-    pipeline.test.mjs       60 项单元测试
-    crlf-evidence.test.mjs  6 项（CRLF 证据门缺陷的行为固定）
+    pipeline.test.mjs       指标与分桶的单元测试
+    crlf-evidence.test.mjs  CRLF 证据门的行为固定（含反向用例）
+    adjudicate-cli.test.mjs 裁定 CLI 端到端（裁定必须活过一次 --score）
   run.mjs                批量执行器
   report.mjs             指标报告生成
   summary.mjs            叙述总结生成

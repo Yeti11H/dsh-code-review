@@ -36,9 +36,22 @@ export function parseFindings(raw: unknown, max: number): Finding[] {
 export function evidenceMatches(e: Evidence, snapshot: ChangeSnapshot): boolean {
   const text = (e.side === 'before' ? snapshot.before : snapshot.sources)[e.file];
   if (text === undefined || !e.quote.trim()) return false;
-  const lines = text.split('\n');
+  // Split on the line separator rather than on `\n` alone: for a file
+  // stored with CRLF endings, `split('\n')` leaves a trailing `\r` on
+  // every element. Joining the range with `\n` then produces
+  // `...\r\n...\r`, and a `/\r\n/g` normalisation strips the `\r` from
+  // every line *except the last one of the range* — that `\r` is not
+  // followed by a `\n`, so the pattern never matches it. The left-hand
+  // side kept a stray `\r` and a quote that was byte-for-byte correct was
+  // rejected as "代码引用缺失".
+  //
+  // Splitting on `/\r?\n/` removes the carriage return from every line,
+  // including the last one of the range. Only the left-hand side changes:
+  // the quote is normalised exactly as before, so a file stored with LF
+  // endings compares identically to how it did.
+  const lines = text.split(/\r?\n/);
   if (e.lineRange[1] > lines.length) return false;
-  return lines.slice(e.lineRange[0] - 1, e.lineRange[1]).join('\n').replace(/\r\n/g, '\n') === e.quote.replace(/\r\n/g, '\n');
+  return lines.slice(e.lineRange[0] - 1, e.lineRange[1]).join('\n') === e.quote.replace(/\r\n/g, '\n');
 }
 
 export function verifyResponse(raw: unknown, finding: Finding, snapshot: ChangeSnapshot,
