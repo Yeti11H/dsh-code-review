@@ -18,6 +18,7 @@
 | 指标 | 值 | 分母 |
 |---|---|---|
 | Precision | 71.4% | TP / (TP + Known_FP + Conflict) = 5 / 7 |
+| Precision（95% 区间） | 33.3% – 100% | PR 聚类自助法（`eval/checks/precision-uncertainty.mjs`）。分母只有 7 且有聚类，**主指标应读作点估计** |
 | Recall | 3.9% | 覆盖正样本 / (正样本总数 − 不可达区间的正样本) = 6 / 153 |
 | F1 | 7.4% | Precision 与 Recall 的调和平均 |
 | Recall（仅跑完的 14 个 PR） | 6.2% | 幸存者偏差口径，不作为主指标 |
@@ -1176,6 +1177,7 @@ return lines.slice(e.lineRange[0] - 1, e.lineRange[1]).join('\n').replace(/\r\n/
 | `eval/checks/verdict-sensitivity.mjs` | 用不同判定口径重算指标，量化 `needs_check` 降级对数字的影响 |
 | `eval/checks/project-full-run.mjs` | 从实测的 dev 跑批外推 test 切分的 token 成本与墙钟时间 |
 | `eval/checks/prompt-budget.mjs` | 按插件真实批次重算每个 PR 的扫描 prompt 体积，定位「Prompt budget exceeded」 |
+| `eval/checks/precision-uncertainty.mjs` | 精确率的不确定性：Wilson 区间、PR 聚类自助法、逐 PR 精确率 |
 | `eval/checks/recall-ceiling.mjs` | 统计正样本按上下文层级的分布，判断合并 Recall 为何是下界 |
 | `eval/checks/downgrade-attribution.mjs` | 把每一次降级归因到具体原因（模型自己保守 / 证据门否决 / 基准没有业务规则） |
 | `eval/checks/crlf-evidence.mjs` | 用插件导出的 `evidenceMatches` 逐条重放模型自己的引用，与修复前的实现对照，量化被误拒的引用**并报告是否有回归** |

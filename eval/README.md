@@ -135,7 +135,7 @@ eval/
     harness.mjs         挂载插件并驱动一次审查
     oracle.mjs          已知答案后端
     adjudicate.mjs      裁定队列 + 区间估计
-  checks/               16 个检查脚本（数据源核对 / 不变量审计 / 缺陷量化 / 成本外推）
+  checks/               17 个检查脚本（数据源核对 / 不变量审计 / 缺陷量化 / 精度不确定性 / 成本外推）
   tests/
     pipeline.test.mjs       指标与分桶的单元测试
     crlf-evidence.test.mjs  CRLF 证据门的行为固定（含反向用例）
@@ -175,8 +175,11 @@ npm test
 （一行，`split(/\r?\n/)`，见方法论 §7.5）。
 
 ```bash
-git diff --stat -- src/   # 应该只有 evidence.ts 一个文件、约 15 行
+git show 741d839 --stat -- src/   # 应该只有 evidence.ts 一个文件、+15/-2 行
 ```
+
+（这处修复**已经提交**，所以 `git diff -- src/` 现在是空的 ——
+要看改动用上面的 `git show`。）
 
 **已发布的基线数字全部来自修复前的那一版**，这一点在方法论和讲稿里都写明了。
 其余三个已知缺陷（§7.1 / §7.2 / §7.3 / §7.4）**故意不修** ——
