@@ -15,7 +15,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { computeStats, computeBy } from './lib/stats.mjs';
+import { computeStats, computeBy, wilsonInterval } from './lib/stats.mjs';
 import { loadAdjudications, estimateAdjudicated } from './lib/adjudicate.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -357,6 +357,20 @@ export function buildReport({ results, split, tolerance, runSummary, adjudicatio
   lines.push('- 匹配使用位置与类别，未做语义判定，因此同一位置的**不同**质疑可能互相干扰（43 处正负样本同位置）。');
   lines.push('- token 为字符数 / 4 的估算，非计费读数。');
   lines.push('- 本报告仅覆盖已产出结果的 PR；被跳过（无快照、构造失败）的 PR 未计入。');
+
+  // The Precision headline rests on a small, clustered sample. Saying so
+  // is more useful than the point estimate alone — a reader who knows
+  // the denominator is 7 and that the true positives come from four PRs
+  // will not over-read 71.4%.
+  const precisionDenominator = stats.counts.tp + stats.counts.knownFp + stats.counts.conflict;
+  if (precisionDenominator > 0) {
+    const wilson = wilsonInterval(stats.counts.tp, precisionDenominator);
+    lines.push(`- **Precision 的样本量小且有聚类**：分母只有 ${precisionDenominator} 条，`
+      + `且 ${stats.counts.tp} 个真阳只来自少数几个 PR。`
+      + `Wilson 95% 区间为 ${fmt(wilson.lower)} – ${fmt(wilson.upper)}（假设判定独立，此处不成立）；`
+      + `按 PR 聚类的自助法区间更宽，见 \`eval/checks/precision-uncertainty.mjs\`。`
+      + `因此主指标应读作**点估计**，不是精确结论。`);
+  }
   lines.push('');
 
   return { text: lines.join('\n'), stats };
