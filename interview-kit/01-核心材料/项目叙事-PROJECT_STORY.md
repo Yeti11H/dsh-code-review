@@ -415,7 +415,7 @@ symfony 那个 PR 产生了 **11,724 条**（约 1.03 MB），必然超预算。
 但每个批次条目的 prompt 里还带着最多 **6,000 字符**的编号源码窗口——
 **这部分完全没被计入预算**。
 
-更糟的是：`splitDiff` 会把**同一个文件**切成多个 part，而 `reviewer.ts:239`
+更糟的是：`splitDiff` 会把**同一个文件**切成多个 part，而 `reviewer.ts:243-245`
 是按 **part** 构造 prompt 的——于是**每个 part 都带一份完整的 `numberedContext`**。
 一个被切成 21 个 part 的文件，就在同一批里贡献了 21 份源码窗口。
 
@@ -458,9 +458,11 @@ if (raw.length > max) throw new Error(`Model exceeded candidate limit (${max}); 
 
 ### 9.4 缺陷 #4：证据门对 CRLF 的归一化不完整 ⭐ 唯一已修的
 
-`src/services/evidence.ts` 的比较逻辑：
+`src/services/evidence.ts:36-54`（`evidenceMatches`）的比较逻辑，
+**修复前**长这样：
 
 ```ts
+const lines = text.split('\n');
 return lines.slice(e.lineRange[0] - 1, e.lineRange[1])
   .join('\n')
   .replace(/\r\n/g, '\n')     // ← 缺陷

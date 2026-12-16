@@ -878,7 +878,7 @@ scopeLimitations: [...snapshot.omissions, ...context.notes]
 > 本节此前把「每个文件」和「每个批次条目」混为一谈，并据此得出
 > 「批次切分只数 diff 字节」这一较轻的结论。**重测后确认：那不是全部。**
 >
-> `splitDiff` 会把**同一个文件**切成多个 part，而 `reviewer.ts:239`
+> `splitDiff` 会把**同一个文件**切成多个 part，而 `reviewer.ts:243-245`
 > 是按 **part** 遍历来构造 `batchCode` 的 —— 于是**每个 part 都会带一份
 > 完整的 `numberedContext`**。一个被切成 21 个 part 的文件，就在同一批里
 > 贡献了 21 份源码窗口。
@@ -948,7 +948,7 @@ if (request.prompt.length + request.system.length > (this.options.maxPromptChars
 ```
 
 也就是说，**切分时没有把上下文窗口算进去**，于是「每批都合法」的假设不成立。
-更糟的是 `splitDiff` 会把同一文件切成多个 part，而 `reviewer.ts:239`
+更糟的是 `splitDiff` 会把同一文件切成多个 part，而 `reviewer.ts:243-245`
 按 part 构造 prompt —— 同一批里同一个文件会被重复计入多份源码窗口（详见 §7.2）。
 
 **全量实测（19 PR 的真实模型跑批）**：5 个 PR 因 `Prompt budget exceeded` 中止，
@@ -999,15 +999,17 @@ if (request.prompt.length + request.system.length > (this.options.maxPromptChars
 
 ### 7.5 证据门对 CRLF 文件的换行归一化不完整 —— 正确引用被误判为「引用缺失」
 
-**位置**：`src/services/evidence.ts:36-42`（`evidenceMatches`）
+**位置**：`src/services/evidence.ts:36-54`（`evidenceMatches`）
 
-证据门把模型引用的代码和快照逐字节比对，做法是：
+证据门把模型引用的代码和快照逐字节比对。**修复前**（741d839 之前）是这样：
 
 ```ts
 const lines = text.split('\n');
 return lines.slice(e.lineRange[0] - 1, e.lineRange[1]).join('\n')
   .replace(/\r\n/g, '\n') === e.quote.replace(/\r\n/g, '\n');
 ```
+
+（修复后是 `text.split(/\r?\n/)`，且**只改左边** —— 见 §7.6。）
 
 **问题**：对于**以 CRLF 存储**的文件，`split('\n')` 会让每个元素末尾都留一个 `\r`。
 把一个区间用 `'\n'` 拼起来之后，长相是 `...\r\n...\r`，
@@ -1076,11 +1078,13 @@ evidenceMatches({ file: 'a.cpp', lineRange: [1, 2], side: 'after', quote: 'line1
 这一节记录的是**评测侧（adapter）**的发现，不是插件的缺陷。
 但它决定了报告里的数字代表什么，所以必须写清楚。
 
-插件的证据门（`src/services/evidence.ts:38`）是**逐字节**比较的：
+插件的证据门（`src/services/evidence.ts:36-54`，`evidenceMatches`）是**逐字节**比较的：
 
 ```ts
-return lines.slice(e.lineRange[0] - 1, e.lineRange[1]).join('\n').replace(/\r\n/g, '\n')
-     === e.quote.replace(/\r\n/g, '\n');
+// 修复前（741d839 之前）
+const lines = text.split('\n');
+return lines.slice(e.lineRange[0] - 1, e.lineRange[1]).join('\n')
+  .replace(/\r\n/g, '\n') === e.quote.replace(/\r\n/g, '\n');
 ```
 
 而通用大模型有两个习惯会破坏这个比较：
