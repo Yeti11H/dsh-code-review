@@ -311,7 +311,7 @@ async function main() {
     push('> **「业务预期尚未确认」这一档要单独说明。**');
     push('>');
     push(`> 本次运行的 **${results.length} 个 PR 全部没有业务规则**（businessRules 为空），`);
-    push('> 所以插件的 `missingBusiness` 判据（`src/services/evidence.ts:60`）');
+    push('> 所以插件的 `missingBusiness` 判据（`src/services/evidence.ts:73`）');
     push('> **对每一个 PR 都成立**。');
     push('>');
     push('> 这意味着：只要模型把一条发现标记为「依赖业务预期」，插件就按设计把它降级。');
@@ -328,7 +328,7 @@ async function main() {
   push('> 把模型自己的引用拿回快照，用**正确的**换行归一化重跑，');
   push('> 43 条被拒的引用里 **36 条其实是对的**（`eval/checks/crlf-evidence.mjs`）。');
   push('>');
-  push('> 根因是插件自己的缺陷：`src/services/evidence.ts:41` 的换行归一化不完整，');
+  push('> 根因是插件自己的缺陷：修复前 `src/services/evidence.ts:41` 的换行归一化不完整，');
   push('> 对 **CRLF 存储的文件**，引用区间最后一行末尾的 `\\r` 替换不掉，');
   push('> 于是**正确的引用也被判为「引用缺失」**。');
   push('>');
