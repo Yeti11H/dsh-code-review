@@ -122,6 +122,59 @@ async function main() {
     console.log(`   ${kind}: ${[...inner.entries()].map(([k, v]) => `${k}=${v}`).join(', ')}`);
   }
 
+  // ---- unreachable by position ------------------------------------------
+  // `File Level` and `Repo Level` comments are not written against changed
+  // lines, so a line-anchored tool cannot hit them in principle. The share
+  // depends on the denominator, and the two denominators in use give
+  // different numbers -- so print both, each with its denominator spelled
+  // out, rather than leaving a single figure to be quoted out of context.
+  const LEVELS = ['Diff Level', 'File Level', 'Repo Level'];
+  const levelCounts = kind => {
+    const inner = cross.get(kind) ?? new Map();
+    return LEVELS.map(l => inner.get(l) ?? 0);
+  };
+  const pct = (part, whole) => (whole === 0 ? 0 : (part / whole) * 100);
+  console.log('\n## unreachable by position (File Level + Repo Level)');
+  const rows = [
+    ['all annotations', levelCounts('positives').map((v, i) => v), levelCounts('negatives').map((v, i) => v)],
+  ];
+  for (const [label, pos, neg] of rows) {
+    const allL = pos.map((v, i) => v + neg[i]);
+    const allTotal = allL.reduce((a, b) => a + b, 0);
+    const posTotal = pos.reduce((a, b) => a + b, 0);
+    console.log(`   ${label}, positives only (n=${posTotal}):`
+      + ` Diff=${pos[0]} (${pct(pos[0], posTotal).toFixed(1)}%)`
+      + ` File=${pos[1]} (${pct(pos[1], posTotal).toFixed(1)}%)`
+      + ` Repo=${pos[2]} (${pct(pos[2], posTotal).toFixed(1)}%)`
+      + ` | unreachable=${pct(pos[1] + pos[2], posTotal).toFixed(1)}%`);
+    console.log(`   ${label}, positives + negatives (n=${allTotal}):`
+      + ` Diff=${allL[0]} (${pct(allL[0], allTotal).toFixed(1)}%)`
+      + ` File=${allL[1]} (${pct(allL[1], allTotal).toFixed(1)}%)`
+      + ` Repo=${allL[2]} (${pct(allL[2], allTotal).toFixed(1)}%)`
+      + ` | unreachable=${pct(allL[1] + allL[2], allTotal).toFixed(1)}%`);
+  }
+
+  // The evaluated split, on the same two denominators, so the "corpus vs my
+  // batch" comparison can be made like-for-like instead of mixing them.
+  const split = JSON.parse(await readFile(path.join(here, 'dataset', 'split.json'), 'utf8'));
+  const devIds = new Set((split.dev ?? []).map(d => d.prId ?? d));
+  const devPos = [0, 0, 0];
+  const devNeg = [0, 0, 0];
+  for (const pr of prs) {
+    if (!devIds.has(pr.prId)) continue;
+    for (const c of pr.positives ?? []) devPos[LEVELS.indexOf(c.contextLevel)]++;
+    for (const c of pr.negatives ?? []) devNeg[LEVELS.indexOf(c.contextLevel)]++;
+  }
+  const devPosTotal = devPos.reduce((a, b) => a + b, 0);
+  const devAllTotal = devPosTotal + devNeg.reduce((a, b) => a + b, 0);
+  console.log(`   dev split (${devIds.size} PRs), positives only (n=${devPosTotal}):`
+    + ` Diff=${devPos[0]} (${pct(devPos[0], devPosTotal).toFixed(1)}%)`
+    + ` File=${devPos[1]} (${pct(devPos[1], devPosTotal).toFixed(1)}%)`
+    + ` Repo=${devPos[2]} (${pct(devPos[2], devPosTotal).toFixed(1)}%)`
+    + ` | unreachable=${pct(devPos[1] + devPos[2], devPosTotal).toFixed(1)}%`);
+  console.log(`   dev split (${devIds.size} PRs), positives + negatives (n=${devAllTotal}):`
+    + ` | unreachable=${pct(devNeg[1] + devNeg[2] + devPos[1] + devPos[2], devAllTotal).toFixed(1)}%`);
+
   // ---- change size ------------------------------------------------------
   const clc = prs.map(p => p.changeLineCount).filter(n => typeof n === 'number').sort((a, b) => a - b);
   const quantile = q => clc[Math.min(clc.length - 1, Math.floor(q * clc.length))];
