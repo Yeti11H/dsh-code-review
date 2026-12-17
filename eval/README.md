@@ -175,7 +175,7 @@ npm test
 （一行，`split(/\r?\n/)`，见方法论 §7.5）。
 
 ```bash
-git show 741d839 --stat -- src/   # 应该只有 evidence.ts 一个文件、+15/-2 行
+git show 941c496 --stat -- src/   # 应该只有 evidence.ts 一个文件、+15/-2 行
 ```
 
 （这处修复**已经提交**，所以 `git diff -- src/` 现在是空的 ——
