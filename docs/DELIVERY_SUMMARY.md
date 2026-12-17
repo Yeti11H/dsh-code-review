@@ -27,7 +27,7 @@
 | 文件 | 行数 | 用途 |
 |---|---|---|
 | [`eval/out/claude-dev/report.md`](../eval/out/claude-dev/report.md) | 224 | **主报告**，10 节；每节都标了哪节必看 |
-| [`docs/EVALUATION_METHODOLOGY.md`](EVALUATION_METHODOLOGY.md) | 1232 | **方法论**；§7 逐个讲 4 个缺陷，§9 脚本索引 |
+| [`docs/EVALUATION_METHODOLOGY.md`](EVALUATION_METHODOLOGY.md) | 1245 | **方法论**；§7 逐个讲 4 个缺陷，§9 脚本索引 |
 | [`eval/out/claude-dev/summary.md`](../eval/out/claude-dev/summary.md) | 184 | 简历 / 邮件附言版 |
 
 ### 面试官要看「我懂不懂这个项目」
@@ -100,7 +100,7 @@ Recall(仅跑完)     6.2%   ← 幸存者偏差，非主指标
 ## 四、代码规模
 
 ```
-eval/       35 个 .mjs / 8,932 行   （git 跟踪的评测代码）
+eval/       35 个 .mjs / 8,985 行   （git 跟踪的评测代码）
   lib/      7 个文件  3,113 行    核心：fixture / match / stats / harness / oracle / adjudicate / repo-cache
   checks/  17 个文件  2,290 行    17 个检查脚本
   tests/    3 个文件  1,091 行    73 项测试
@@ -128,7 +128,7 @@ src/        1,664 行              插件本体（本次只改了 evidence.ts �
 | GitHub CI | ✅ ubuntu-latest / windows-latest |
 
 **每个文档里的数字都重新从产物推导过**，不是照抄散文。
-`git show 8b53e68 -- src/` 为空 —— 本次改动**没有碰插件逻辑**。
+`git show 54b8be8 -- src/` 为空 —— 本次改动**没有碰插件逻辑**。
 
 ---
 

@@ -199,7 +199,7 @@ async function main() {
     console.log('     => `missingBusiness` is TRUE for every PR in this run.');
     console.log('        AACR-Bench ships no business rules, and the plugin downgrades every');
     console.log('        business-dependent finding when they are missing');
-    console.log('        (`src/services/evidence.ts:60`). Those downgrades are a property');
+    console.log('        (`src/services/evidence.ts:73`). Those downgrades are a property');
     console.log('        of the benchmark, not a defect of the plugin.');
   }
 }
