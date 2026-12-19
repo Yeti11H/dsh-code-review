@@ -6,3 +6,5 @@ export * from './services/reporter.js';
 export * from './services/evidence.js';
 export * from './services/risk.js';
 export * from './services/rules.js';
+export * from './services/budget.js';
+export * from './services/coverage.js';

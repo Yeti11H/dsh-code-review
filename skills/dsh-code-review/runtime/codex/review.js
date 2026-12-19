@@ -152,7 +152,10 @@ export class CodexReview {
             const changed = new Set(session.snapshot.files.map(f => f.file));
             if (reviewed.some(f => !changed.has(f)))
                 throw new Error('Reviewed file is outside target changes');
-            const candidates = parseFindings(v.findings, 20);
+            const { findings: candidates, truncated } = parseFindings(v.findings, 20);
+            if (truncated > 0) {
+                omissions.push(`${truncated} 个候选超出 20 条上限，未进入核查`);
+            }
             for (const f of candidates) {
                 const source = (f.location.side === 'before' ? session.snapshot.before : session.snapshot.sources)[f.location.file];
                 if (!changed.has(f.location.file) || source === undefined || f.location.lineRange[1] > source.split('\n').length) {

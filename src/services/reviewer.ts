@@ -8,6 +8,8 @@ import { scanRules, validateRules } from './rules.js';
 import { StorageService } from './storage.js';
 import { ReportGenerator } from './reporter.js';
 import { parseFindings, parseJSON, verifyResponse } from './evidence.js';
+import { planScanBatches } from './budget.js';
+import { reportOmissions, summarizeOmissions } from './coverage.js';
 import { INITIAL_SCAN_PROMPT, REVIEW_SYSTEM } from '../prompts/initial-scan.js';
 import { VERIFY_FINDING_PROMPT } from '../prompts/verify-findings.js';
 import { runProcess } from './process.js';
@@ -173,10 +175,16 @@ export class ReviewService {
   private async verify(session: ReviewSession, snapshot: ChangeSnapshot, finding: Finding, round: number,
     prior: VerifiedIssue | undefined, signal?: AbortSignal): Promise<{ issue: VerifiedIssue; resolved: boolean; notes: string[] }> {
     const context = this.buildContext(snapshot, finding.location.file, finding.location.lineRange, finding.verification_points.join('\n'));
+    // The omission list goes into the prompt as a summary, not verbatim.
+    // On symfony/symfony that list was 11 724 entries — about 1.03 MB —
+    // which is past the 90 000-character budget on its own, so the
+    // review aborted before the model saw any code. The summary keeps
+    // the exact count and the reason for each group; the full list
+    // stays in the report and in the session file.
     const raw = await this.call(session, { phase: 'verify', system: REVIEW_SYSTEM,
       prompt: VERIFY_FINDING_PROMPT + JSON.stringify({ context: session.context, finding, priorIssue: prior ?? null,
         codeContext: context.text, historicalFeedback: await this.feedback(session, snapshot),
-        scopeLimitations: [...snapshot.omissions, ...context.notes] }) }, signal);
+        scopeLimitations: summarizeOmissions([...snapshot.omissions, ...context.notes]) }) }, signal);
     const result = verifyResponse(raw, finding, snapshot, context.files,
       !session.context.requirement.trim() || session.context.businessRules.length === 0, round);
     return { ...result, notes: context.notes };
@@ -233,24 +241,45 @@ export class ReviewService {
 
     let nextId = Math.max(0, ...issues.map(i => Number(i.id.split('-')[1]) || 0)) + 1;
     const newIds: string[] = [];
-    for (const batch of this.git.splitLargeChanges(files)) {
+    // The batcher has to know what a batch entry really weighs, and only
+    // this loop knows: an entry carries the diff *and* the numbered
+    // source window. The old batcher counted diff bytes alone, so it
+    // produced batches that were legal by its own accounting and still
+    // blew the prompt limit — which aborted the review outright.
+    //
+    // `planScanBatches` is shared with the evaluation harness, so the
+    // measurement and the real run cannot drift apart.
+    //
+    // Of the payload fields, only `customRuleMatches` varies between
+    // batches — it is filtered down to the batch's own files. Planning
+    // against **all** the rule matches is therefore an upper bound, so
+    // every planned batch fits whatever it ends up carrying.
+    const promptLimit = this.options.maxPromptChars ?? 90_000;
+    const max = this.options.maxCandidates ?? 20;
+    const previousIssues = issues.filter(i => !contextChanged || i.status !== 'resolved')
+      .map(i => ({ id: i.id, title: i.title, location: i.location, status: i.status }));
+    const payloadFields = {
+      context: session.context,
+      maxCandidates: max,
+      customRuleMatches: ruleMatches,
+      historicalFeedback,
+      previousIssues,
+      instructions: '不要重复已有问题。原问题的修复验证由独立流程处理。',
+    };
+
+    const planned = planScanBatches(this.git, snapshot, files, payloadFields, INITIAL_SCAN_PROMPT.length + REVIEW_SYSTEM.length, promptLimit);
+    for (const file of planned.truncatedWindows) omissions.push(`${file}: scan code window truncated`);
+
+    for (const batchCode of planned.batches) {
       signal?.throwIfAborted();
-      const allowed = new Set(batch.map(f => f.file));
-      const batchCode = batch.map(f => {
-        scanned.add(f.file);
-        const hunk = /@@ -\d+(?:,\d+)? \+(\d+)/.exec(f.diff);
-        const line = Math.max(1, Number(hunk?.[1] ?? 1));
-        let context = this.git.getContext(snapshot, f.file, [line, line]);
-        if (context.length > 6000) { context = context.slice(0, 6000); omissions.push(`${f.file}: scan code window truncated`); }
-        return { file: f.file, diff: f.diff, numberedContext: context };
-      });
-      const max = this.options.maxCandidates ?? 20;
+      const allowed = new Set(batchCode.map(f => f.file));
+      for (const entry of batchCode) scanned.add(entry.file);
       const raw = await this.call(session, { phase: 'scan', system: REVIEW_SYSTEM,
-        prompt: INITIAL_SCAN_PROMPT + JSON.stringify({ context: session.context, maxCandidates: max, changes: batchCode,
-          customRuleMatches: ruleMatches.filter(m => allowed.has(m.file)), historicalFeedback,
-          previousIssues: issues.filter(i => !contextChanged || i.status !== 'resolved').map(i => ({ id: i.id, title: i.title, location: i.location, status: i.status })),
-          instructions: '不要重复已有问题。原问题的修复验证由独立流程处理。' }) }, signal);
-      const findings = parseFindings(raw, max);
+        prompt: INITIAL_SCAN_PROMPT + JSON.stringify({ ...payloadFields,
+          changes: batchCode,
+          customRuleMatches: ruleMatches.filter(m => allowed.has(m.file)) }) }, signal);
+      const { findings, truncated } = parseFindings(raw, max);
+      if (truncated > 0) omissions.push(`${truncated} 个候选超出上限 ${max}，未进入核查`);
       for (const finding of findings) {
         if (!allowed.has(finding.location.file)) throw new Error(`Candidate outside current batch: ${finding.location.file}`);
         const verified = await this.verify(session, snapshot, finding, number, undefined, signal);

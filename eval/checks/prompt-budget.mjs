@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { INITIAL_SCAN_PROMPT } from '../../dist/prompts/initial-scan.js';
 import { REVIEW_SYSTEM } from '../../dist/prompts/initial-scan.js';
 import { GitService } from '../../dist/services/git.js';
+import { planScanBatches } from '../../dist/services/budget.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
@@ -82,31 +83,42 @@ function scanPromptSize(session) {
     diff: file.diff ?? '',
     linesChanged: (file.diff ?? '').split('\n').filter(l => /^[+-]/.test(l) && !/^(---|\+\+\+)/.test(l)).length,
   }));
-  const batches = git.splitLargeChanges(changes);
 
-  const perBatch = batches.map(batch => {
-    const batchCode = batch.map(part => {
-      // `getContext` needs the snapshot; the plugin passes the whole
-      // snapshot and picks `sources` or `before` by side. The scan phase
-      // always looks at the "after" side.
-      const context = git.getContext({ sources, before: snapshot.before ?? {} }, part.file, [hunkStart(part.diff), hunkStart(part.diff)], 'after');
-      const numbered = context.length > 6000 ? context.slice(0, 6000) : context;
-      return { file: part.file, diff: part.diff, numberedContext: numbered };
-    });
+  // The *fixed* payload shape, with the other fields at their real
+  // size. `previousIssues` is empty in the stored session's first
+  // round, which is the case this check measures.
+  const payloadFields = {
+    context: session?.context ?? {},
+    maxCandidates: 20,
+    customRuleMatches: [],
+    historicalFeedback: [],
+    previousIssues: [],
+    instructions: '不要重复已有问题。原问题的修复验证由独立流程处理。',
+  };
+  const fixedPayload = base + JSON.stringify({ ...payloadFields, changes: [] }).length;
+
+  // `planScanBatches` is the plugin's own planner, so the batches
+  // measured here are the batches the review would actually send.
+  const planned = planScanBatches(
+    git,
+    { sources, before: snapshot.before ?? {} },
+    changes,
+    payloadFields,
+    base,
+    MAX_PROMPT_CHARS,
+  );
+
+  const perBatch = planned.batches.map(batchCode => {
     const payload = {
-      context: session?.context ?? {},
-      maxCandidates: 20,
+      ...payloadFields,
       changes: batchCode,
-      customRuleMatches: [],
-      historicalFeedback: [],
-      previousIssues: [],
-      instructions: '不要重复已有问题。原问题的修复验证由独立流程处理。',
     };
     const full = base + JSON.stringify(payload).length;
     return {
-      parts: batch.length,
-      distinctFiles: new Set(batch.map(p => p.file)).size,
-      diffBytes: batch.reduce((n, p) => n + p.diff.length, 0),
+      parts: batchCode.length,
+      distinctFiles: new Set(batchCode.map(p => p.file)).size,
+      diffBytes: batchCode.reduce((n, p) => n + p.diff.length, 0),
+      contextBytes: batchCode.reduce((n, p) => n + p.numberedContext.length, 0),
       full,
     };
   });
@@ -123,12 +135,6 @@ function scanPromptSize(session) {
     worst: firstOver ?? perBatch.reduce((a, b) => (b.full > a.full ? b : a), perBatch[0] ?? { full: base }),
     firstOverIndex: perBatch.findIndex(b => b.full > MAX_PROMPT_CHARS),
   };
-}
-
-/** The first line of the first hunk in a diff — where the context window starts. */
-function hunkStart(diff) {
-  const hunk = /@@ -\d+(?:,\d+)? \+(\d+)/.exec(diff ?? '');
-  return Math.max(1, Number(hunk?.[1] ?? 1));
 }
 
 async function main() {
@@ -178,7 +184,7 @@ async function main() {
       console.log(
         `   ${''.padEnd(36)} ${''.padEnd(10)} ${''.padStart(5)} ${''.padStart(7)} `
         + `batch#${row.firstOverIndex}: ${worst.parts} parts / ${worst.distinctFiles} files, `
-        + `diff ${worst.diffBytes} B + context ${worst.full - worst.diffBytes - baseChars()} B`,
+        + `diff ${worst.diffBytes} B + context ${worst.contextBytes} B`,
       );
     }
   }
@@ -193,10 +199,6 @@ async function main() {
       console.log(`     ${row.prId.padEnd(36)} ${row.error.slice(0, 60)}`);
     }
   }
-}
-
-function baseChars() {
-  return INITIAL_SCAN_PROMPT.length + REVIEW_SYSTEM.length;
 }
 
 function argvSafe() {
