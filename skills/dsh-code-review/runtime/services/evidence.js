@@ -23,18 +23,46 @@ export function location(value) {
         throw new Error('Invalid code location in model response');
     return { file: v.file, lineRange: [v.lineRange[0], v.lineRange[1]], side: v.side ?? 'after' };
 }
+/**
+ * Parse the candidate list the model returned.
+ *
+ * ## The defect this fixes
+ *
+ * This used to throw when the model returned more than `max`
+ * candidates:
+ *
+ * ```
+ * if (raw.length > max) throw new Error(`Model exceeded candidate limit (${max}); review incomplete`);
+ * ```
+ *
+ * A model that returned 23 candidates instead of 20 did not lose the
+ * 20 good ones and the 3 extra — it lost **the entire review**. Every
+ * candidate that had already been verified was discarded, and the
+ * review was recorded as failed. On the AACR-Bench corpus this
+ * happened on immich#16893, which returned 23 candidates.
+ *
+ * A candidate limit exists to bound the work; it does not say that a
+ * model which overshoots it should be treated as having found nothing.
+ * So the list is now **truncated** rather than rejected.
+ *
+ * The truncation is recorded and reported: `truncated` says how many
+ * candidates were dropped, and the caller adds an omission so the
+ * coverage record shows that some candidates were not examined. A
+ * dropped candidate is a gap in coverage, and it is treated as one.
+ */
 export function parseFindings(raw, max) {
     if (!Array.isArray(raw))
         throw new Error('First-pass response must be a JSON array');
-    if (raw.length > max)
-        throw new Error(`Model exceeded candidate limit (${max}); review incomplete`);
-    return raw.map((value, index) => {
+    const dropped = Math.max(0, raw.length - max);
+    const kept = dropped > 0 ? raw.slice(0, max) : raw;
+    const findings = kept.map((value, index) => {
         const v = object(value);
         if (!string(v.description).trim() || !string(v.reasoning).trim() || !Array.isArray(v.verification_points))
             throw new Error('Incomplete first-pass finding');
         return { id: `FD-${index + 1}`, location: location(v.location), description: string(v.description), reasoning: string(v.reasoning),
             verification_points: v.verification_points.filter((s) => typeof s === 'string'), business_dependent: v.business_dependent === true };
     });
+    return { findings, truncated: dropped };
 }
 export function evidenceMatches(e, snapshot) {
     const text = (e.side === 'before' ? snapshot.before : snapshot.sources)[e.file];

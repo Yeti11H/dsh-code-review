@@ -32,7 +32,8 @@
    4 条未匹配发现已**全量人工裁定**（2 条真缺陷、2 条误报），
    并入后 Precision 为 63.6% —— 所以精确率的诚实区间是 **63.6% – 71.4%**。
 2. 插件**漏得多**：Recall 3.9%。但这个数字有三个独立的下界来源 ——
-   52.6% 的标注是 `File Level` / `Repo Level`（位置匹配原理上够不到）、
+   49.9% 的正样本是 `File Level` / `Repo Level`（位置匹配原理上够不到；
+   全库 2145 条标注口径是 52.6%，见 §6.2 的口径说明）、
    26.3% 的 PR 根本没跑完、以及插件自身 86.9% 的降级率。
 3. **真正该修的不是模型，是四个工程缺陷**：证据门对 CRLF 文件的换行归一化不完整
    （§7.5，176 条引用里误拒了 8 条本来正确的；**已修**，见 §7.5）、
@@ -93,7 +94,8 @@ AACR-Bench 有两个官方发布：
 （`reverseDeltaDifferenceRatio` 这类），然后检查被引用的行区间里是否真的含有该标识符，
 分别对「改动前」和「改动后」两个版本各查一次。
 
-**实测结果**（`eval/scratch/side-check.mjs`，3 个仓库 48 条注释）：
+**实测结果**（`eval/checks/check-side-of-gt.mjs`，3 个仓库 48 条注释，其中 **32 条**的
+`note` 里有可查的反引号标识符、16 条没有因此跳过）：
 
 ```
 after-side match : 20
@@ -170,7 +172,7 @@ agreeing: 7   disagreeing: 0
 插件只对**改动行**报告问题，标注者也只对**改动行**加评论。
 如果标注指向的行不在 diff 里，位置匹配就会失灵。
 
-**核对方法**（`eval/scratch/gt-coverage.mjs`）：解析 diff 的 hunk，
+**核对方法**（`eval/checks/check-gt-anchor.mjs`）：解析 diff 的 hunk，
 取每个文件的 after 侧改动行号集合，再检查每条 Ground Truth 的行区间是否与之相交。
 
 在 7 个 PR / 48 条注释上：
@@ -793,6 +795,13 @@ node eval/adjudicate.mjs --split dev --score  # 读回裁定，输出误报率 +
 `File Level`（34.7%）和 `Repo Level`（17.9%）的标注**本来就不是针对改动行写的** ——
 合计 **52.6%** 的标注，位置匹配这个仪器对它们天然不利。
 
+**口径提醒**：上表是**全库 2145 条标注**（正样本 + 负样本）的口径。
+只算正样本的 1506 条则是 `Diff Level` 50.1% / `File Level` 34.4% / `Repo Level` 15.5%，
+够不着的占 **49.9%**。
+跑批那 19 个 PR 的 154 条**正样本**里够不着的占 **57.8%** ——
+它和全库不是同一个分母，**要对比就得用同口径**（全库 49.9% vs 本批 57.8%）。
+以上四行都由 `eval/dataset-stats.mjs` 的 `unreachable by position` 段输出。
+
 **因此 Recall 必须按 `contextLevel` 拆开报**，而且要说明：
 总体 Recall 是「位置匹配口径下的 Recall」，不是「语义正确率」。
 `Diff Level` 那一档才是与插件能力对口的数字。
@@ -1001,7 +1010,7 @@ if (request.prompt.length + request.system.length > (this.options.maxPromptChars
 
 **位置**：`src/services/evidence.ts:36-54`（`evidenceMatches`）
 
-证据门把模型引用的代码和快照逐字节比对。**修复前**（741d839 之前）是这样：
+证据门把模型引用的代码和快照逐字节比对。**修复前**（941c496 之前）是这样：
 
 ```ts
 const lines = text.split('\n');
@@ -1081,7 +1090,7 @@ evidenceMatches({ file: 'a.cpp', lineRange: [1, 2], side: 'after', quote: 'line1
 插件的证据门（`src/services/evidence.ts:36-54`，`evidenceMatches`）是**逐字节**比较的：
 
 ```ts
-// 修复前（741d839 之前）
+// 修复前（941c496 之前）
 const lines = text.split('\n');
 return lines.slice(e.lineRange[0] - 1, e.lineRange[1]).join('\n')
   .replace(/\r\n/g, '\n') === e.quote.replace(/\r\n/g, '\n');

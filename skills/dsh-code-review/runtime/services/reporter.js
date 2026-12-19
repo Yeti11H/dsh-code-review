@@ -1,5 +1,6 @@
 import { calculateRiskScore, riskSummary } from './risk.js';
 import { contextChangedSinceReview, hasNonconvergingRounds } from './review-context.js';
+import { groupOmissions, reportOmissions } from './coverage.js';
 const clean = (s) => s.replace(/[<>]/g, c => c === '<' ? '&lt;' : '&gt;');
 const fence = (s) => { const n = Math.max(3, ...[...s.matchAll(/`+/g)].map(m => m[0].length + 1)); return '`'.repeat(n); };
 export class ReportGenerator {
@@ -31,7 +32,7 @@ export class ReportGenerator {
             `## 误报反证与已解决问题\n\n${falsePositives.map(i => this.renderIssue(i)).join('\n\n') || '无。'}`,
             `## 已记录接受的风险（${accepted.length}）\n\n${accepted.map(i => this.renderIssue(i)).join('\n\n') || '无。'}`,
             `## 自定义规则命中（${round?.ruleMatches?.length ?? 0}）\n\n命中仅表示文本匹配，需要结合语义核查，不自动证明缺陷。\n\n${round?.ruleMatches?.map(m => `- ${clean(m.name)}：${clean(m.file)}:${m.lineRange[0]}（${m.severity}） ${clean(m.message)}`).join('\n') || '无。'}`,
-            `## 检查覆盖与限制\n\n本轮新增扫描文件：\n${round?.coverage.files.map(f => '- ' + clean(f)).join('\n') || '- 无；可能只执行了原问题复核或测试'}\n\n未覆盖内容：\n${(round?.coverage.omissions ?? session.snapshot.omissions).map(s => '- ' + clean(s)).join('\n') || '- 未因文件读取限制排除内容；模型分析仍可能遗漏问题。'}\n\n${round?.coverage.notes.map(s => '- ' + clean(s)).join('\n') || ''}`,
+            `## 检查覆盖与限制\n\n本轮新增扫描文件：\n${round?.coverage.files.map(f => '- ' + clean(f)).join('\n') || '- 无；可能只执行了原问题复核或测试'}\n\n未覆盖内容：\n${reportOmissions(round?.coverage.omissions ?? session.snapshot.omissions).map(s => s).join('\n') || '- 未因文件读取限制排除内容；模型分析仍可能遗漏问题。'}\n\n${round?.coverage.notes.map(s => '- ' + clean(s)).join('\n') || ''}`,
             `## 测试执行记录\n\n${round?.tests.length ? round.tests.map(t => `- ${clean(JSON.stringify([t.file, ...t.args]))}：退出码 ${t.exitCode}；快照 ${t.codeHash}\n\n${fence(t.stdout + t.stderr)}text\n${clean(t.stdout + t.stderr)}\n${fence(t.stdout + t.stderr)}`).join('\n\n') : '本轮没有执行测试。代码分析不等于运行验证。'}`,
             `## 审查历史\n\n| 轮次 | 新问题 | 已解决 | 未处理 | 业务依据哈希 |\n|---|---:|---:|---:|---|\n${session.rounds.map(r => `| ${r.roundNumber} | ${r.newIssuesCount} | ${r.resolvedIssuesCount} | ${r.issues.filter(i => i.status === 'open').length} | ${r.contextHash?.slice(0, 12) ?? '旧版未记录'} |`).join('\n')}\n\n逐轮业务输入保存在 JSON 的 contextSnapshot 中；哈希只标识输入，不证明业务正确。`,
             `## 人工核查交接\n\n${this.renderHandoff(session)}`,
@@ -49,7 +50,7 @@ export class ReportGenerator {
         if (session.stale || contextChangedSinceReview(session))
             reasons.push('代码或业务依据已变化，旧结论不适用，须完成复查。');
         if (round?.coverage.omissions.length)
-            reasons.push(`覆盖不足：${round.coverage.omissions.map(clean).join('；')}`);
+            reasons.push(`覆盖不足：${groupOmissions(round.coverage.omissions).map(g => `${g.count} 项${g.reason}`).join('；')}`);
         if (round?.tests.some(t => t.exitCode !== 0))
             reasons.push('存在失败或未正常退出的测试命令，请查看测试执行记录。');
         if (session.status === 'needs_human' && !reasons.length)

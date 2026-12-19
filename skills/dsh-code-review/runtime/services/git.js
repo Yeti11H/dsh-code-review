@@ -149,20 +149,43 @@ export class GitService {
             before: Object.entries(before).sort(([a], [b]) => a.localeCompare(b)), omissions: [...omissions].sort() }));
         return snapshot;
     }
-    splitLargeChanges(files) {
+    /**
+     * Split the changes into batches that fit the prompt budget.
+     *
+     * The batch size is decided by `costOf`, which the caller supplies.
+     * The caller is the only party that knows what an entry will really
+     * weigh once it has been turned into prompt text — and that is
+     * exactly what the old implementation got wrong: it sized batches by
+     * diff bytes alone, ignoring the numbered source window that every
+     * entry also carries. A batch could therefore be "legal" by the
+     * batcher's accounting and still blow the prompt limit, aborting the
+     * whole review.
+     *
+     * `costOf` returns the cost of one entry in prompt characters, and
+     * `costBudget` is how many characters the entries may take in total.
+     * When neither is supplied the batcher falls back to the diff bytes
+     * alone, which is the old behaviour.
+     */
+    splitLargeChanges(files, costOf, costBudget) {
         const limit = this.options.maxChangedLines ?? 500;
         const batches = [];
         let batch = [];
         let count = 0;
+        let batchCost = 0;
+        const charLimit = Math.floor((this.options.maxPromptChars ?? 90_000) / 2);
+        const budget = costBudget ?? charLimit;
         for (const file of files) {
-            for (const part of splitDiff(file, limit, Math.floor((this.options.maxPromptChars ?? 90_000) / 2))) {
-                if (batch.length && (count + part.linesChanged > limit || batch.reduce((n, f) => n + f.diff.length, 0) + part.diff.length > 45_000)) {
+            for (const part of splitDiff(file, limit, charLimit)) {
+                const cost = costOf ? costOf(part) : part.diff.length;
+                if (batch.length && (count + part.linesChanged > limit || batchCost + cost > budget)) {
                     batches.push(batch);
                     batch = [];
                     count = 0;
+                    batchCost = 0;
                 }
                 batch.push(part);
                 count += part.linesChanged;
+                batchCost += cost;
             }
         }
         if (batch.length)
